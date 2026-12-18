@@ -1,0 +1,43 @@
+.numbered-sql-editor {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    position: relative;
+}
+
+.sql-active-line {
+    position: absolute;
+    inset-inline: 0;
+    pointer-events: none;
+    background: color-mix(in srgb, var(--blue) 12%, transparent);
+    border-inline-start: 2px solid var(--blue);
+}
+
+.sql-line-gutter {
+    position: relative;
+    width: calc(var(--gutter-digits, 2ch) + 1.35rem);
+    overflow: hidden;
+    border-inline-end: 1px solid var(--line);
+    background: var(--surface-soft, var(--paper));
+    color: var(--muted);
+    user-select: none;
+}
+
+.sql-line-numbers {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: 0 .6rem;
+    text-align: end;
+    white-space: pre;
+    font-variant-numeric: tabular-nums;
+}
+
+.numbered-sql-editor textarea[data-line-numbers] {
+    min-width: 0;
+    line-height: 20px;
+    white-space: pre;
+    overflow-wrap: normal;
+}
+
+.workspace-shell .numbered-sql-editor .sql-editor[data-line-numbers] {
+    line-height: 24px;
+}

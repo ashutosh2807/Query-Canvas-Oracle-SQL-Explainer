@@ -1,0 +1,46 @@
+<div class="etl-table-scroll">
+    <table class="etl-table">
+        <thead>
+            <tr>
+                <th scope="col">Workflow</th>
+                <th scope="col">Status</th>
+                <th scope="col">{% if history_flow %}Attempt time{% else %}Last run{% endif %}</th>
+                <th scope="col">Run time</th>
+                {% if not history_flow %}<th scope="col">Actions</th>{% endif %}
+            </tr>
+        </thead>
+        <tbody>
+            {% for run in timeline_runs %}
+            <tr data-run="{{ run.id }}">
+                <td>
+                    <a href="{% url 'etl:run' run.id %}">{{ run.revision.name }}</a>
+                    <small>v{{ run.revision.number }} · {{ run.get_mode_display }}</small>
+                </td>
+                <td>
+                    <span class="etl-status" data-status="{{ run.status }}">{{ run.get_status_display }}</span>
+                    <small class="etl-timeline-result" data-affected-rows{% if run.affected_rows == None %} hidden{% endif %}>{{ run.affected_rows }} row{{ run.affected_rows|pluralize }} affected</small>
+                </td>
+                <td data-last-run>
+                    {% with run_time=run.started_at|default:run.created_at %}
+                    <time datetime="{{ run_time|date:'c' }}">{{ run_time|date:'d M, H:i' }}</time>
+                    {% endwith %}
+                </td>
+                <td data-runtime>{% if run.runtime_ms != None %}{{ run.runtime_ms }} ms{% else %}—{% endif %}</td>
+                {% if not history_flow %}
+                <td>
+                    <div class="etl-timeline-actions">
+                        <a href="?date={{ selected_date|date:'Y-m-d' }}&amp;attempts={{ run.flow_id }}" aria-label="History for {{ run.revision.name }}">History</a>
+                        {% if can_manage %}
+                        <a href="{% url 'etl:run_rerun' run.id %}" data-rerun aria-label="Re-run {{ run.revision.name }} version {{ run.revision.number }}" {% if run.status == 'queued' or run.status == 'running' or run.status == 'unknown' and not run.reconciled_at %}hidden{% endif %}>Re-run{% if run.flow.revision_number > run.revision.number %} v{{ run.revision.number }}{% endif %}</a>
+                        {% if run.flow.revision_number > run.revision.number %}
+                        <a href="{% url 'etl:designer' run.flow_id %}?run_date={{ run.report_date|date:'Y-m-d' }}">Run latest v{{ run.flow.revision_number }}</a>
+                        {% endif %}
+                        {% endif %}
+                    </div>
+                </td>
+                {% endif %}
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>

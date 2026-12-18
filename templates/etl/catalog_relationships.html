@@ -1,0 +1,19 @@
+<section class="etl-catalog-neighbors" aria-label="{{ heading }} objects">
+    <h3>{{ heading }}</h3>
+    {% if relationships %}
+    <ul>
+        {% for relationship in relationships %}
+        <li>
+            {% if relationship.url %}
+            <a href="{{ relationship.url }}#catalog-object">{{ relationship.label }}</a>
+            {% else %}
+            <strong>{{ relationship.label }}</strong>
+            {% endif %}
+            <small>{{ relationship.relationship }}{% if relationship.kind %} · {{ relationship.kind|lower|capfirst }}{% endif %}</small>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p>No visible relationships</p>
+    {% endif %}
+</section>

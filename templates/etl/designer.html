@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Workflow Designer · QueryCanvas{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="{% static 'etl.css' %}?v=1">
+<link rel="stylesheet" href="{% static 'sql-line-numbers.css' %}?v=1">
+<script src="{% static 'js/vendor/cytoscape.min.js' %}" defer></script>
+<script src="{% static 'sql-line-numbers.js' %}?v=3" defer></script>
+<script src="{% static 'etl.js' %}?v=3" defer></script>
+{{ editor_data|json_script:"etlEditorData" }}
+{% url 'organization:oracle' as oracle_settings_url %}
+<section class="etl-shell" data-etl="designer" data-base="{% url 'flow_manager' %}" data-diagram="{% url 'manual_diagram' %}" data-csrf="{{ csrf_token }}"{% if can_manage and oracle_settings_url %} data-oracle-settings="{{ oracle_settings_url }}"{% endif %}>
+    <header class="etl-page-head">
+        <div>
+            <a class="etl-back" href="{% url 'flow_manager' %}">← Flow Manager</a>
+            <h1>Workflow Designer</h1>
+            <p id="etlEditorTitle">{% if flow %}{{ flow.name }}{% else %}New Oracle workflow{% endif %}</p>
+        </div>
+        <div class="etl-inline etl-actions">
+            <a class="button button-outline" href="{% url 'etl:walkthrough' %}">Walkthrough</a>
+            {% if can_manage %}<button type="button" class="button" id="etlPublish">Publish workflow</button>{% endif %}
+        </div>
+    </header>
+    <p class="etl-feedback" id="etlEditorFeedback" role="status" hidden></p>
+    <div class="etl-workspace">
+        <div class="etl-panel etl-workspace-settings" id="etlSettings">
+            <div class="etl-panel-head"><h2>Workflow</h2><span id="etlVersion"></span></div>
+            <div id="etlFlowFields" class="etl-section"></div>
+            <div class="etl-panel-head"><h2>Parameters</h2></div>
+            <div id="etlParameters" class="etl-section"></div>
+            <div class="etl-panel-head"><h2>Publish history</h2></div>
+            <div id="etlRevisions" class="etl-section"></div>
+        </div>
+        <section class="etl-panel etl-workspace-graph" aria-label="Workflow canvas">
+            <div class="etl-panel-head etl-canvas-head">
+                <nav class="etl-subtabs" aria-label="Workflow views">
+                    <button type="button" class="etl-text-btn" aria-pressed="true" id="etlFlowTab">Build</button>
+                    <button type="button" class="etl-text-btn" aria-pressed="false" id="etlLineageTab"{% if not flow %} disabled{% endif %}>Dependencies</button>
+                </nav>
+                {% if flow and can_manage %}<button type="button" class="button button-outline button-small" id="etlOpenRun">Run &amp; schedule</button>{% endif %}
+            </div>
+            <div id="etlCanvas" class="etl-canvas"></div>
+            <div id="etlLineage" class="etl-lineage etl-section" hidden></div>
+        </section>
+        <aside class="etl-panel etl-workspace-inspector" aria-label="Block settings">
+            <div class="etl-panel-head"><h2>Block settings</h2></div>
+            <div id="etlInspector" class="etl-section"></div>
+        </aside>
+    </div>
+    {% if flow and can_manage %}
+    <dialog class="etl-dialog" id="etlRunDialog" aria-labelledby="etlRunDialogTitle">
+        <div class="etl-panel-head"><h2 id="etlRunDialogTitle">Run &amp; schedule</h2><button type="button" class="etl-icon-btn" id="etlCloseRun" aria-label="Close run settings">×</button></div>
+        <div class="etl-section" id="etlRunForm"></div>
+    </dialog>
+    {% endif %}
+</section>
+{% if can_manage %}{% include "drive_picker.html" %}{% endif %}
+{% endblock %}

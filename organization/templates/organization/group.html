@@ -1,0 +1,62 @@
+{% extends "organization/settings_base.html" %}
+
+{% block settings_content %}
+<div class="settings-storage">
+    <section class="org-access-card org-access-records" aria-labelledby="group-name">
+        <a class="back-link" href="{% url 'organization:accounts' %}#settings-groups">← Groups</a>
+        <header class="settings-group-header">
+            <h2 id="group-name">{{ managed_group.name }}</h2>
+            <form method="post" class="settings-inline-form">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="add">
+                <div class="org-field">
+                    {{ member_form.username.label_tag }}
+                    {{ member_form.username }}
+                    {{ member_form.username.errors }}
+                </div>
+                <button type="submit" class="button button-small">Add member</button>
+            </form>
+        </header>
+        {% if member_page.object_list %}
+        <div class="org-table-scroll" tabindex="0">
+            <table>
+                <thead><tr><th scope="col">Group member</th><th scope="col">Action</th></tr></thead>
+                <tbody>
+                    {% for member in member_page %}
+                    <tr>
+                        <td><strong>{{ member.get_username }}</strong>{% if not member.is_active %}<small>Disabled</small>{% endif %}</td>
+                        <td>
+                            <form method="post">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="remove">
+                                <button type="submit" name="account" value="{{ member.pk }}" class="tool-button org-revoke" aria-label="Remove {{ member.get_username }} from the group">Remove</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if member_page.has_other_pages %}
+        <nav class="org-pagination" aria-label="Member pages">
+            {% if member_page.has_previous %}<a href="?page={{ member_page.previous_page_number }}">Previous</a>{% endif %}
+            <span>Page {{ member_page.number }} of {{ member_page.paginator.num_pages }}</span>
+            {% if member_page.has_next %}<a href="?page={{ member_page.next_page_number }}">Next</a>{% endif %}
+        </nav>
+        {% endif %}
+        {% else %}
+        <p class="org-empty">No members in this group.</p>
+        {% endif %}
+    </section>
+    <details class="org-access-card settings-delete-group">
+        <summary>Delete group</summary>
+        <p>Deleting the group permanently removes its memberships and access grants.</p>
+        <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="delete">
+            <label><input type="checkbox" name="confirm" required> Confirm group deletion</label>
+            <button type="submit" class="tool-button org-revoke">Delete group</button>
+        </form>
+    </details>
+</div>
+{% endblock %}

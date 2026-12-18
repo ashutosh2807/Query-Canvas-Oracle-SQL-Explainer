@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Flow Manager walkthrough · QueryCanvas{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="{% static 'etl.css' %}?v=1">
+<link rel="stylesheet" href="{% static 'flow-walkthrough.css' %}">
+<script src="{% static 'flow-walkthrough.js' %}" defer></script>
+<section class="etl-shell" aria-labelledby="flow-walkthrough-title">
+    <header class="etl-page-head">
+        <div>
+            <a class="etl-back" href="{% url 'flow_manager' %}">← Flow Manager</a>
+            <h1 id="flow-walkthrough-title">Flow Manager walkthrough</h1>
+            <p>Check an Oracle connection, run a report-date query, and see what a run changed.</p>
+        </div>
+        {% if can_manage %}<a class="button" href="{% url 'etl:designer_new' %}">New workflow</a>{% endif %}
+    </header>
+
+    <div class="flow-walkthrough">
+        <nav class="etl-panel flow-walkthrough-nav" aria-label="Walkthrough sections">
+            <ol>
+                <li><a href="#connection">Check the connection</a></li>
+                <li><a href="#first-workflow">Run a read-only example</a></li>
+                <li><a href="#zero-rows">Check an unchanged table</a></li>
+                <li><a href="#run-history">Review or re-run</a></li>
+            </ol>
+        </nav>
+
+        <div class="flow-walkthrough-content">
+            <section id="connection" class="etl-panel" aria-labelledby="connection-heading">
+                <header class="etl-panel-head"><h2 id="connection-heading">1. Check the connection</h2></header>
+                <div class="etl-section">
+                    <p>A profile tells the worker which Oracle service and account to use. Flow Manager administrators can add profiles in <strong>Settings → Oracle connections</strong> and manage the ones they create. Super-admins can manage every saved profile. <strong>Check now</strong> asks the worker to sign in and run <code>SELECT 1 FROM DUAL</code>. <strong>Live</strong> confirms that read-only check succeeded.</p>
+                    {% if can_manage %}<a class="flow-walkthrough-link" href="{% url 'organization:oracle' %}">Open Oracle connections →</a>{% endif %}
+                </div>
+            </section>
+
+            <section id="first-workflow" class="etl-panel" aria-labelledby="first-workflow-heading">
+                <header class="etl-panel-head"><h2 id="first-workflow-heading">2. Run a read-only example</h2></header>
+                <div class="etl-section">
+                    <ol>
+                        <li>In <strong>New workflow</strong>, name it <strong>Report date check</strong> and choose a live Oracle profile.</li>
+                        <li>Use <strong>Add parameter</strong> to create <code>p_repdt</code> with type <strong>date</strong> and mode <strong>in</strong>. Add <code>returned_date</code> with type <strong>date</strong> and mode <strong>out</strong>. The run supplies <code>p_repdt</code> from its selected report date.</li>
+                        <li>Add a <strong>Select</strong> block and paste the example into <strong>Oracle SQL</strong>. Set <strong>Output variable</strong> to <code>returned_date</code>. The names already match, so <code>:p_repdt</code> binds automatically.</li>
+                    </ol>
+                    <div class="flow-walkthrough-code">
+                        <pre><code id="walkthrough-example-sql">{{ report_date_sql }}</code></pre>
+                        <button type="button" class="button button-outline button-small" id="walkthrough-copy-sql" hidden>Copy SQL</button>
+                    </div>
+                    <p id="walkthrough-copy-status" class="flow-walkthrough-copy-status" role="status"></p>
+                    <ol start="4">
+                        <li>Click <strong>Publish workflow</strong>. Open <strong>Run &amp; schedule</strong>, choose a report date such as <time datetime="{{ example_date|date:'Y-m-d' }}">{{ example_date|date:"d M Y" }}</time>, and click <strong>Run workflow</strong>. The example reads one value from <code>DUAL</code> and leaves application tables untouched.</li>
+                        <li>In the run details, check <strong>Outputs</strong>. <code>returned_date</code> should match the report date you chose.</li>
+                    </ol>
+                </div>
+            </section>
+
+            <section id="zero-rows" class="etl-panel" aria-labelledby="zero-rows-heading">
+                <header class="etl-panel-head"><h2 id="zero-rows-heading">3. Check an unchanged table</h2></header>
+                <div class="etl-section">
+                    <ul>
+                        <li><strong>Check the mode.</strong> <strong>Test workflow</strong> uses the profile’s linked test database and rolls back ordinary changes. <strong>Run workflow</strong> uses the selected execution profile and commits changes when it succeeds.</li>
+                        <li><strong>Check the Insert block.</strong> An <code>INSERT … SELECT</code> inserts the rows the source query returns. When the source query finds no matches for the bound report date, Oracle can succeed with <strong>0 rows affected</strong>. Check the source query on the same profile with the same date. If the source and destination are the same table, decide which existing date supplies the rows and which date to write.</li>
+                        <li><strong>Check the rule.</strong> If an empty load means something is wrong, turn on <strong>Require at least one affected row</strong> in the block settings and publish the workflow.</li>
+                    </ul>
+                </div>
+            </section>
+
+            <section id="run-history" class="etl-panel" aria-labelledby="run-history-heading">
+                <header class="etl-panel-head"><h2 id="run-history-heading">4. Review or re-run</h2></header>
+                <div class="etl-section">
+                    <p>Choose a date in <strong>Run timeline</strong>. Each workflow shows its latest attempt for that report date. Click the workflow name for its result or <strong>History</strong> for earlier attempts.</p>
+                    <p><strong>Re-run</strong> repeats the latest attempt’s published version, date, inputs, and mode. When a newer version exists, select <strong>Run latest</strong> to review its inputs for the same report date. A plain <code>INSERT</code> may insert the same rows again. Use a <code>MERGE</code> keyed on unique values if the load needs to be repeatable.</p>
+                    <a class="flow-walkthrough-link" href="{% url 'flow_manager' %}">Open Run timeline →</a>
+                </div>
+            </section>
+        </div>
+    </div>
+</section>
+{% endblock %}

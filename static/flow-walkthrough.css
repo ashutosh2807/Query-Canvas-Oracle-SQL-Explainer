@@ -1,0 +1,80 @@
+.flow-walkthrough {
+    display: grid;
+    grid-template-columns: minmax(190px, 230px) minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+}
+
+.flow-walkthrough-nav ol {
+    margin: 0;
+    padding: 10px 12px 10px 33px;
+}
+
+.flow-walkthrough-nav a {
+    display: block;
+    padding: 8px 2px;
+}
+
+.flow-walkthrough-content {
+    display: grid;
+    gap: 14px;
+    min-width: 0;
+}
+
+.flow-walkthrough-content > section {
+    scroll-margin-top: 12px;
+}
+
+.flow-walkthrough-content .etl-section {
+    line-height: 1.55;
+    padding: 13px 16px;
+}
+
+.flow-walkthrough-content :is(ol, ul) {
+    margin: 0;
+    padding-inline-start: 22px;
+}
+
+.flow-walkthrough-content li + li {
+    margin-top: 6px;
+}
+
+.flow-walkthrough-link {
+    justify-self: start;
+}
+
+.flow-walkthrough-code {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--surface-soft);
+}
+
+.flow-walkthrough-code pre {
+    margin: 0;
+    overflow: auto;
+    max-width: 100%;
+}
+
+.flow-walkthrough code {
+    font-family: var(--workspace-code);
+}
+
+.flow-walkthrough-copy-status {
+    color: var(--muted);
+}
+
+.flow-walkthrough-copy-status:empty {
+    display: none;
+}
+
+@media (max-width: 760px) {
+    .flow-walkthrough {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

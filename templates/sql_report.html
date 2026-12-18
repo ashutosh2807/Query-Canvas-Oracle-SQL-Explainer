@@ -1,0 +1,488 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Query map · QueryCanvas{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="{% static 'canvas-images.css' %}?v=1">
+{% if not is_manual %}<link rel="stylesheet" href="{% static 'sql-line-numbers.css' %}?v=2">{% endif %}
+{% if not is_manual %}<link rel="stylesheet" href="{% static 'graph-comparison.css' %}?v=1">{% endif %}
+<section class="report-shell{% if is_manual %} manual-shell{% endif %}" id="reportShell" data-board-key="{{ board_key }}" data-page-mode="{% if is_manual %}manual{% else %}query{% endif %}"{% if drive_file %} data-drive-file="{{ drive_file }}"{% endif %}{% if not is_manual and user.is_authenticated %} data-graph-author="{{ user.get_username }}"{% endif %}>
+    <div class="report-topline">
+        <div>
+            <a class="back-link" href="/dashboard">← Workspace</a>
+            <div class="report-title-row"><div><div class="eyebrow"><span class="eyebrow-dot"></span>{% if is_manual %}Workflow Designer{% else %}Query analysis{% endif %}</div><h1>{% if is_manual %}Build your own diagram.{% else %}Your query, unpacked.{% endif %}</h1></div>
+                <span id="dialectBadge" class="dialect-pill">{{ dialect }}</span>
+            </div>
+        </div>
+        <div class="query-storage-actions">
+            {% if is_manual %}
+                <button type="button" id="openLocalDiagram" class="button button-outline">Open local diagram</button>
+                <input id="localDiagramFile" type="file" accept="application/json,.json" hidden>
+            {% endif %}
+            {% if user.is_authenticated %}
+                {% if is_manual %}
+                    <button type="button" id="openDiagramFromDrive" class="button button-outline">Open from Drive</button>
+                    <button type="button" id="saveDiagramToDrive" class="button button-outline">Save to Drive</button>
+                {% else %}
+                    <button type="button" id="saveAnalyzedQueryToDrive" class="button button-outline">Save SQL to Drive</button>
+                    <button type="button" id="saveAnalyzedDiagramToDrive" class="button button-outline" data-designer-url="{% url 'manual_diagram' %}">Save diagram to Drive</button>
+                {% endif %}
+            {% endif %}
+            {% if is_manual and "flow" in visible_sections %}<a href="{% url 'flow_manager' %}" class="button button-outline">Oracle workflows</a>{% endif %}
+            <a href="/dashboard" class="button button-outline">{% if is_manual %}Analyze SQL{% else %}Analyze another{% endif %} <span>＋</span></a>
+        </div>
+    </div>
+    {% if is_manual %}<p class="query-library-status" id="queryDriveStatus" role="status"></p>{% endif %}
+    {% if not is_manual and user.is_authenticated %}<p class="query-library-status" id="diagramDriveStatus" role="status" hidden></p>{% endif %}
+
+    {% if error %}<div class="analysis-error"><span>!</span><div><strong>We couldn’t build this graph.</strong><br>{{ error }}</div></div>{% endif %}
+
+    <div class="diagram-card">
+        <div class="diagram-toolbar">
+            <div class="view-tabs" role="tablist" aria-label="Diagram view">
+                {% if is_manual %}
+                <button class="view-tab active" type="button" data-view="custom" role="tab" aria-selected="true">Manual canvas</button>
+                {% else %}
+                <button class="view-tab active" type="button" data-view="flow" role="tab" aria-selected="true">Query flow <span class="tab-count" id="flowCount">0</span></button>
+                <button class="view-tab" type="button" data-view="er" role="tab" aria-selected="false">ER diagram <span class="tab-count" id="erCount">0</span></button>
+                <button class="view-tab" type="button" data-view="flow-edit" role="tab" aria-selected="false">Edit flow</button>
+                <button class="view-tab" type="button" data-view="er-edit" role="tab" aria-selected="false">Edit ER</button>
+                {% endif %}
+            </div>
+            {% if not is_manual %}<div class="flow-orientation" role="group" aria-label="Query flow orientation">
+                <button type="button" class="orientation-button active" id="flowHorizontalButton" aria-pressed="true" title="Arrange flow from left to right">↔ <span>Horizontal</span></button>
+                <button type="button" class="orientation-button" id="flowVerticalButton" aria-pressed="false" title="Arrange flow from top to bottom">↕ <span>Vertical</span></button>
+            </div>{% endif %}
+            <div class="toolbar-actions">
+                <span class="selection-hint" id="selectionHint" role="status">Drag nodes · scroll to move around</span>
+                {% if not is_manual %}
+                <button class="tool-button" type="button" data-arrange-layout="flow" title="Arrange this graph in dependency order"><span aria-hidden="true">⇥</span> Arrange Flow</button>
+                <button class="tool-button" type="button" data-arrange-layout="er" title="Arrange this graph by entity, relationship, and attribute" hidden><span aria-hidden="true">▦</span> Arrange ER</button>
+                <label class="layout-spacing-control" for="layoutSpacingSelect" title="Rearrange the active graph with more room between nodes"><span>Spacing</span><select id="layoutSpacingSelect" aria-label="Graph layout spacing"><option value="1">Standard</option><option value="1.6">Expanded</option><option value="2.4">Extra wide</option></select></label>
+                <button class="tool-button lineage-toggle" id="toggleLineageButton" type="button" aria-expanded="false" aria-controls="lineageToolbar" hidden>Trace a column</button>
+                <button class="tool-button" type="button" id="graphHistoryButton" aria-haspopup="dialog">Graph history</button>
+                {% endif %}
+                <button class="tool-button custom-only flow-editor-only" id="loadQueryMapButton" type="button" title="Reset the flow editor from the analyzed SQL map">↧ <span>Load SQL map</span></button>
+                <button class="tool-button custom-only er-editor-only" id="loadErMapButton" type="button" title="Reset the ER editor from the generated ER diagram">◇ <span>Load ER map</span></button>
+                <button class="tool-button custom-only" id="addNodeButton" type="button" title="Add a node">＋ <span>Add node</span></button>
+                <button class="tool-button custom-only" id="editSelectedButton" type="button" disabled title="Edit the selected element's appearance and properties">✎ <span>Edit properties</span></button>
+                <button class="tool-button custom-only" id="groupSelectedButton" type="button" disabled title="Group the selected objects">▣ <span>Group</span></button>
+                <button class="tool-button custom-only" id="ungroupSelectedButton" type="button" disabled title="Remove the selected group frame">⇧ <span>Ungroup</span></button>
+                <button class="tool-button custom-only" id="copySelectionButton" type="button" disabled title="Copy selected elements and nested groups (Ctrl+C)">⧉ <span>Copy</span></button>
+                <button class="tool-button custom-only" id="pasteSelectionButton" type="button" disabled title="Paste copied elements and layouts (Ctrl+V)">▣ <span>Paste</span></button>
+                <button class="tool-button custom-only" id="connectButton" type="button" disabled title="Connect two selected nodes">⌁ <span>Connect</span></button>
+                <button class="tool-button custom-only" id="undoButton" type="button" disabled title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+                <button class="tool-button custom-only" id="redoButton" type="button" disabled title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
+                <button class="tool-button custom-only" id="deleteButton" type="button" disabled title="Delete selected items (Delete or Backspace)" aria-label="Delete selected items" aria-keyshortcuts="Delete Backspace">⌫</button>
+                <button class="tool-button custom-only save-diagram-button" id="saveDiagramButton" type="button" title="Save edits to the active diagram">✓ <span>Save edits</span></button>
+                <button class="tool-button custom-only" id="exportButton" type="button" title="Download a JSON backup of this board"><span aria-hidden="true">↑</span> <span>Export JSON</span></button>
+                <button class="tool-button custom-only" id="importButton" type="button" title="Load a saved board"><span aria-hidden="true">↓</span> <span>Import</span></button>
+                <button class="tool-button custom-only" id="clearButton" type="button" title="{% if is_manual %}Clear saved manual diagram{% else %}Clear editor draft{% endif %}">Clear</button>
+                <label class="export-format-control" for="graphExportFormat"><span class="visually-hidden">Graph image format</span><select id="graphExportFormat" title="PNG exports use a transparent background" aria-label="Graph download format"><option value="png">PNG</option><option value="jpg">JPG</option><option value="pdf">PDF</option></select></label>
+                <button class="tool-button graph-download-button" id="downloadGraphButton" type="button" title="Download the graph in the selected image format">↓ <span>Download</span></button>
+                <button class="tool-button custom-only palette-toggle" id="paletteToggle" type="button" aria-expanded="true" aria-controls="diagramPalette">Elements</button>
+                <button class="tool-button inspector-toggle" id="inspectorToggle" type="button" aria-expanded="true" aria-controls="detailRail">Inspector</button>
+                <input id="importFile" type="file" accept="application/json,.json" hidden>
+            </div>
+        </div>
+        {% if not is_manual %}
+        <div class="lineage-toolbar" id="lineageToolbar" role="group" aria-label="Column lineage" hidden>
+            <label for="lineageTable">Source table <select id="lineageTable"></select></label>
+            <label for="lineageColumn">Column <select id="lineageColumn" disabled></select></label>
+            <button class="tool-button" id="nextLineageButton" type="button" disabled>Next use →</button>
+            <button class="tool-button" id="expandTraceMatchesButton" type="button" disabled>Expand matches</button>
+            <button class="tool-button" id="clearLineageButton" type="button" disabled>Clear trace</button>
+            <span id="lineageStatus" role="status">Choose a source column to highlight its uses.</span>
+        </div>
+        {% endif %}
+        <div id="canvasImageError" role="alert" hidden></div>
+        <div class="diagram-workspace">
+            <aside class="diagram-palette" id="diagramPalette" aria-label="Diagram elements">
+                <div class="palette-heading">
+                    <strong>Elements</strong>
+                    <button class="tool-button palette-collapse" id="paletteCollapseButton" type="button" aria-label="Collapse Elements panel" title="Collapse Elements panel"><span aria-hidden="true">‹</span></button>
+                </div>
+                <button class="palette-item palette-connector" id="connectorTool" type="button" aria-pressed="false">
+                    <span class="palette-glyph palette-link" aria-hidden="true">↗</span><span><strong>Connector</strong><small>Click two nodes to link</small></span>
+                </button>
+                <div class="palette-images">
+                    <button class="palette-item" id="addCanvasImage" type="button" title="Choose an image from this device, drop it on the canvas or paste with Ctrl+V">
+                        <span class="palette-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9" r="1.5"/><path d="m3 17 5-4 3 3 5-6 5 6"/></svg></span>
+                        <span><strong>Image</strong><small>Upload, drop or paste</small></span>
+                    </button>
+                    {% if user.is_authenticated %}<button type="button" id="addDriveImage" class="tool-button" title="Insert an image from Drive" aria-label="Insert image from Drive">Drive</button>{% endif %}
+                </div>
+                <input type="file" id="canvasImageFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+                <button class="palette-item palette-drafts" id="draftsButton" type="button">
+                    <span class="palette-glyph" aria-hidden="true">▣</span><span><strong>Saved drafts</strong><small>Open or name a copy</small></span>
+                </button>
+                <details class="palette-library palette-layout-items" open>
+                    <summary>Reusable layouts</summary>
+                    <div class="palette-library-items">
+                        <button class="palette-item" type="button" draggable="true" data-palette-type="SHAPE" data-palette-shape="frame" data-palette-container="true" data-palette-layout="horizontal" data-palette-label="Horizontal layout" data-palette-detail="Reusable horizontal layout container.">
+                            <span class="palette-glyph palette-frame" aria-hidden="true">↔</span><span><strong>Horizontal row</strong><small>Arrange children left to right</small></span>
+                        </button>
+                        <button class="palette-item" type="button" draggable="true" data-palette-type="SHAPE" data-palette-shape="frame" data-palette-container="true" data-palette-layout="vertical" data-palette-label="Vertical layout" data-palette-detail="Reusable vertical layout container.">
+                            <span class="palette-glyph palette-frame" aria-hidden="true">↕</span><span><strong>Vertical column</strong><small>Arrange children top to bottom</small></span>
+                        </button>
+                        <button class="palette-item" type="button" draggable="true" data-palette-type="SHAPE" data-palette-shape="frame" data-palette-container="true" data-palette-layout="grid" data-palette-label="Grid layout" data-palette-detail="Reusable fixed-column grid layout container.">
+                            <span class="palette-glyph palette-frame" aria-hidden="true">▦</span><span><strong>Grid layout</strong><small>Fixed columns and adjustable gap</small></span>
+                        </button>
+                        <button class="palette-item" type="button" draggable="true" data-palette-type="SHAPE" data-palette-shape="frame" data-palette-container="true" data-palette-layout="dynamic" data-palette-label="Dynamic layout" data-palette-detail="Reusable responsive grid layout container.">
+                            <span class="palette-glyph palette-frame" aria-hidden="true">▤</span><span><strong>Dynamic grid</strong><small>Fit columns to container width</small></span>
+                        </button>
+                        <button class="palette-item" type="button" draggable="true" data-palette-type="SHAPE" data-palette-shape="frame" data-palette-container="true" data-palette-layout="steps" data-palette-label="Steps scale">
+                            <span class="palette-glyph palette-frame" aria-hidden="true">▥</span><span><strong>Steps scale</strong><small>Divide a flow into named steps</small></span>
+                        </button>
+                        <label class="layout-library-select" for="savedLayoutTemplates">Saved layout<select id="savedLayoutTemplates" aria-label="Reusable saved layouts"><option value="">No saved layouts</option></select></label>
+                        <div class="layout-library-actions"><button class="tool-button" id="saveLayoutTemplateButton" type="button" disabled>Save selected group</button><button class="tool-button" id="insertLayoutTemplateButton" type="button" disabled>Insert layout</button></div>
+                    </div>
+                </details>
+                <details class="palette-library palette-general-items" open>
+                    <summary>Diagram shapes</summary>
+                    <div class="palette-library-items">
+                        <button class="palette-item" type="button" draggable="true" data-palette-type="SHAPE" data-palette-shape="process" data-palette-label="Process">
+                            <span class="palette-glyph palette-process" aria-hidden="true"></span><span><strong>Process</strong><small>Task or concept</small></span>
+                        </button>
+                        <button class="palette-item" type="button" draggable="true" data-palette-type="SHAPE" data-palette-shape="decision" data-palette-label="Decision">
+                            <span class="palette-glyph palette-decision" aria-hidden="true"></span><span><strong>Decision</strong><small>Branch on a condition</small></span>
+                        </button>
+                        <button class="palette-item" type="button" draggable="true" data-palette-type="SHAPE" data-palette-shape="data" data-palette-label="Data">
+                            <span class="palette-glyph palette-data" aria-hidden="true"></span><span><strong>Data</strong><small>Input or output</small></span>
+                        </button>
+                        <button class="palette-item" type="button" draggable="true" data-palette-type="SHAPE" data-palette-shape="terminator" data-palette-label="Start">
+                            <span class="palette-glyph palette-terminator" aria-hidden="true"></span><span><strong>Start / end</strong><small>Entry or exit point</small></span>
+                        </button>
+                        <button class="palette-item" type="button" draggable="true" data-palette-type="SHAPE" data-palette-shape="ellipse" data-palette-label="Topic">
+                            <span class="palette-glyph palette-ellipse" aria-hidden="true"></span><span><strong>Ellipse</strong><small>Topic or network node</small></span>
+                        </button>
+                        <button class="palette-item" type="button" draggable="true" data-palette-type="SHAPE" data-palette-shape="database" data-palette-label="Database">
+                            <span class="palette-glyph palette-database" aria-hidden="true"></span><span><strong>Database</strong><small>Data store</small></span>
+                        </button>
+                        <button class="palette-item" type="button" draggable="true" data-palette-type="SHAPE" data-palette-shape="document" data-palette-label="Document">
+                            <span class="palette-glyph palette-document" aria-hidden="true"></span><span><strong>Document</strong><small>Report or file</small></span>
+                        </button>
+                        <button class="palette-item" type="button" draggable="true" data-palette-type="SHAPE" data-palette-shape="text" data-palette-label="Text">
+                            <span class="palette-glyph" aria-hidden="true">T</span><span><strong>Text</strong><small>Label or annotation</small></span>
+                        </button>
+                        <button class="palette-item" type="button" draggable="true" data-palette-type="SHAPE" data-palette-shape="frame" data-palette-label="Frame">
+                            <span class="palette-glyph palette-frame" aria-hidden="true"></span><span><strong>Dashed frame</strong><small>Visual boundary only</small></span>
+                        </button>
+                        <button class="palette-item" type="button" draggable="true" data-palette-type="SHAPE" data-palette-shape="frame" data-palette-container="true" data-palette-label="Layout container" data-palette-detail="A reusable container. Drop elements inside it or nest it in another container.">
+                            <span class="palette-glyph palette-frame" aria-hidden="true">▣</span><span><strong>Layout container</strong><small>Holds nested elements</small></span>
+                        </button>
+                    </div>
+                </details>
+                <details class="palette-library palette-flow-items" open>
+                <summary>SQL blocks</summary>
+                <div class="palette-library-items">
+                <button class="palette-item" type="button" draggable="true" data-palette-type="TABLE" data-palette-shape="strong-entity" data-palette-label="Table" data-palette-detail="Data source or output" aria-label="Drag or click to add a table">
+                    <span class="palette-glyph palette-table">▤</span><span><strong>Table</strong><small>Data source or output</small></span>
+                </button>
+                <button class="palette-item" type="button" draggable="true" data-palette-type="CTE" data-palette-shape="cte" data-palette-label="CTE / query" data-palette-detail="Describe a named or derived query." aria-label="Drag or click to add a CTE or query">
+                    <span class="palette-glyph palette-attribute" aria-hidden="true">▣</span><span><strong>CTE / query</strong><small>Named or derived query</small></span>
+                </button>
+                <button class="palette-item" type="button" draggable="true" data-palette-type="VIEW" data-palette-shape="view" data-palette-label="View" aria-label="Drag or click to add a database view">
+                    <span class="palette-glyph palette-table" aria-hidden="true">◫</span><span><strong>View</strong><small>Database view</small></span>
+                </button>
+                <button class="palette-item" type="button" draggable="true" data-palette-type="OPERATION" data-palette-label="Operation" data-palette-detail="Filter, join, or transform rows" aria-label="Drag or click to add an operation">
+                    <span class="palette-glyph palette-operation">⌘</span><span><strong>Operation</strong><small>Filter, join, transform</small></span>
+                </button>
+                <button class="palette-item" type="button" draggable="true" data-palette-type="OPERATION" data-palette-label="GROUP BY" data-palette-detail="Group rows by one or more columns; add the grouping expressions in the description." aria-label="Drag or click to add GROUP BY">
+                    <span class="palette-glyph palette-group">▦</span><span><strong>GROUP BY</strong><small>Group rows into sets</small></span>
+                </button>
+                <button class="palette-item" type="button" draggable="true" data-palette-type="OPERATION" data-palette-label="FILTER · WHERE" data-palette-detail="Filter rows using a WHERE condition." aria-label="Drag or click to add a WHERE filter">
+                    <span class="palette-glyph palette-filter">⌕</span><span><strong>Filter / WHERE</strong><small>Keep matching rows</small></span>
+                </button>
+                <button class="palette-item" type="button" draggable="true" data-palette-type="OPERATION" data-palette-label="JOIN" data-palette-detail="Combine rows from related inputs. Describe the join condition." aria-label="Drag or click to add a join operation">
+                    <span class="palette-glyph palette-join">⋈</span><span><strong>Join</strong><small>Combine related rows</small></span>
+                </button>
+                <button class="palette-item" type="button" draggable="true" data-palette-type="OPERATION" data-palette-label="AGGREGATE" data-palette-detail="Calculate aggregate values such as COUNT, SUM, or AVG." aria-label="Drag or click to add an aggregate operation">
+                    <span class="palette-glyph palette-aggregate">∑</span><span><strong>Aggregate</strong><small>SUM, COUNT, AVG…</small></span>
+                </button>
+                <button class="palette-item" type="button" draggable="true" data-palette-type="OPERATION" data-palette-label="PROJECT · SELECT" data-palette-detail="Choose the output columns for this step." aria-label="Drag or click to add a SELECT projection">
+                    <span class="palette-glyph palette-project">▤</span><span><strong>SELECT columns</strong><small>Project output fields</small></span>
+                </button>
+                <button class="palette-item" type="button" draggable="true" data-palette-type="OPERATION" data-palette-label="SORT · ORDER BY" data-palette-detail="Sort results by one or more expressions." aria-label="Drag or click to add an ORDER BY operation">
+                    <span class="palette-glyph palette-sort">↕</span><span><strong>Sort / ORDER BY</strong><small>Order the result</small></span>
+                </button>
+                <button class="palette-item" type="button" draggable="true" data-palette-type="OPERATION" data-palette-label="LIMIT" data-palette-detail="Limit the number of rows returned." aria-label="Drag or click to add a limit operation">
+                    <span class="palette-glyph palette-limit">#</span><span><strong>Limit</strong><small>Cap returned rows</small></span>
+                </button>
+                <button class="palette-item" type="button" draggable="true" data-palette-type="NOTE" data-palette-shape="note" data-palette-label="Note" data-palette-detail="Explain the design" aria-label="Drag or click to add a note">
+                    <span class="palette-glyph palette-note">▧</span><span><strong>Note</strong><small>Explain the design</small></span>
+                </button>
+                </div>
+                </details>
+                <details class="palette-library palette-er-items" open>
+                <summary>ER notation</summary>
+                <div class="palette-library-items">
+                <button class="palette-item" type="button" draggable="true" data-palette-type="TABLE" data-palette-shape="strong-entity" data-palette-label="Strong entity" data-palette-detail="A strong entity has its own identifying key." aria-label="Add a strong entity">
+                    <span class="palette-glyph palette-table">▢</span><span><strong>Strong entity</strong><small>Independent entity</small></span>
+                </button>
+                <button class="palette-item" type="button" draggable="true" data-palette-type="TABLE" data-palette-shape="weak-entity" data-palette-label="Weak entity" data-palette-detail="A weak entity depends on an owner entity for identification." aria-label="Add a weak entity">
+                    <span class="palette-glyph palette-weak">▣</span><span><strong>Weak entity</strong><small>Double rectangle</small></span>
+                </button>
+                <button class="palette-item" type="button" draggable="true" data-palette-type="OPERATION" data-palette-shape="relationship" data-palette-label="Relationship" data-palette-detail="Describe how the connected entities relate." aria-label="Add a relationship diamond">
+                    <span class="palette-glyph palette-relationship">◇</span><span><strong>Relationship</strong><small>Diamond connector</small></span>
+                </button>
+                <button class="palette-item" type="button" draggable="true" data-palette-type="OPERATION" data-palette-shape="identifying-relationship" data-palette-label="Identifying relationship" data-palette-detail="Identifies a weak entity through its owner entity." aria-label="Add an identifying relationship double diamond">
+                    <span class="palette-glyph palette-relationship">◈</span><span><strong>Identifying relation</strong><small>Double diamond</small></span>
+                </button>
+                <button class="palette-item" type="button" draggable="true" data-palette-type="NOTE" data-palette-shape="attribute" data-palette-label="Attribute" data-palette-detail="Attribute of an entity or relationship." aria-label="Add an attribute">
+                    <span class="palette-glyph palette-attribute">○</span><span><strong>Attribute</strong><small>Oval attribute</small></span>
+                </button>
+                <button class="palette-item" type="button" draggable="true" data-palette-type="NOTE" data-palette-shape="key-attribute" data-palette-label="Key attribute" data-palette-detail="Identifying key attribute. Edit the label to name the key." aria-label="Add a key attribute">
+                    <span class="palette-glyph palette-key">⌑</span><span><strong>Key attribute</strong><small>Underlined key</small></span>
+                </button>
+                <button class="palette-item" type="button" draggable="true" data-palette-type="NOTE" data-palette-shape="multivalued-attribute" data-palette-label="Multivalued attribute" data-palette-detail="Attribute that can contain multiple values." aria-label="Add a multivalued attribute">
+                    <span class="palette-glyph palette-multi">◎</span><span><strong>Multivalued</strong><small>Double oval</small></span>
+                </button>
+                <button class="palette-item" type="button" draggable="true" data-palette-type="NOTE" data-palette-shape="derived-attribute" data-palette-label="Derived attribute" data-palette-detail="Attribute calculated from other stored values." aria-label="Add a derived attribute">
+                    <span class="palette-glyph palette-derived">◌</span><span><strong>Derived attribute</strong><small>Dashed oval</small></span>
+                </button>
+                </div>
+                </details>
+                <p class="palette-tip">Double-click an item to edit its properties. Drag shapes or nested layouts into a container or step. Use Ctrl+C / Ctrl+V to duplicate selections.</p>
+            </aside>
+            <div class="graph-viewport">
+                <button class="palette-reopen" id="paletteReopenButton" type="button" aria-label="Expand Elements panel" aria-controls="diagramPalette" aria-expanded="true" title="Expand Elements panel">
+                    <span aria-hidden="true">›</span><span class="palette-reopen-label">Elements</span>
+                </button>
+                <div class="graph-scroller" id="graphScroller">
+                    <div class="graph-map" id="graphMap">
+                        <div id="graphCanvas" aria-label="Interactive diagram canvas"></div>
+                    </div>
+                    <div class="graph-empty" id="customEmpty" hidden>
+                        <div class="empty-illustration">✳</div>
+                        <strong>Your canvas is ready</strong>
+                        <p>Drag a shape from the left, or click a shape to add it here.<br>Everything saves automatically in this browser.</p>
+                        <button class="button button-small" id="emptyAddButton" type="button">Add an element <span>↗</span></button>
+                    </div>
+                    <div class="graph-empty query-empty" id="queryEmpty" hidden>
+                        <div class="empty-illustration">⌕</div>
+                        <strong id="queryEmptyTitle">No query map yet</strong>
+                        <p id="queryEmptyMessage">Return to the workspace and submit a SQL statement to build a map.</p>
+                        <a class="button button-small" href="/dashboard">Analyze SQL <span>↗</span></a>
+                    </div>
+                    <div class="graph-runtime-error" id="graphRuntimeError" role="alert" hidden>Graph tools did not load. Refresh this page, then submit the SQL again.</div>
+                    <noscript><div class="graph-runtime-error">Turn on JavaScript to draw and inspect query maps.</div></noscript>
+                </div>
+                <div class="graph-help" id="graphHelp"><span>Drag</span> to move <i>·</i> <span>Scroll</span> to explore <i>·</i> Select nodes to connect</div>
+                <div class="map-controls" role="group" aria-label="Canvas zoom controls">
+                    <button type="button" id="zoomOutButton" aria-label="Zoom out" title="Zoom out">−</button>
+                    <output id="zoomLevel" aria-live="polite">100%</output>
+                    <button type="button" id="zoomInButton" aria-label="Zoom in" title="Zoom in">+</button>
+                    <span class="map-control-divider"></span>
+                    <button type="button" id="zoomFitButton" aria-label="Fit diagram to view" title="Fit diagram to view">Fit</button>
+                </div>
+                <section class="map-minimap" id="mapMinimap" aria-label="Diagram overview map">
+                    <div class="minimap-heading"><span>OVERVIEW</span><button type="button" id="minimapToggle" aria-expanded="true" aria-label="Collapse overview map">−</button></div>
+                    <div class="minimap-content" id="minimapContent">
+                        <svg id="minimapSvg" viewBox="0 0 1280 850" preserveAspectRatio="none" role="img" aria-label="Diagram overview; drag the view rectangle to pan">
+                            <g id="minimapEdges"></g><g id="minimapNodes"></g>
+                            <rect id="minimapWindow" x="0" y="0" width="1" height="1" rx="3"></rect>
+                        </svg>
+                    </div>
+                </section>
+            </div>
+            <aside class="detail-rail" id="detailRail" aria-label="Graph inspector">
+                <div class="rail-heading"><div><span class="rail-overline">INSPECTOR</span><h2 id="detailTitle">Graph overview</h2></div><button class="rail-collapse" id="railCollapseButton" type="button" aria-label="Collapse inspector" title="Collapse inspector">›</button></div>
+                <div class="detail-content">
+                    {% if not is_manual %}<dl class="summary-strip" id="summaryStrip" aria-label="SQL analysis totals">
+                        <div class="summary-card"><dt>Tables</dt><dd id="summaryTables">0</dd></div>
+                        <div class="summary-card"><dt>Operations</dt><dd id="summaryOperations">0</dd></div>
+                        <div class="summary-card"><dt>Relationships</dt><dd id="summaryJoins">0</dd></div>
+                        <div class="summary-card"><dt>Statements</dt><dd id="summaryStatements">0</dd></div>
+                    </dl>{% endif %}
+                    <div id="detailContent"></div>
+                </div>
+                <div class="node-legend"><span><i class="legend-dot legend-table"></i>Table</span><span><i class="legend-dot legend-operation"></i>Operation</span><span><i class="legend-dot legend-cte"></i>Query</span></div>
+            </aside>
+        </div>
+    </div>
+
+    {% if not is_manual %}<details class="sql-source">
+        <summary><span><span class="step-number">SQL</span><strong>Edit analyzed query</strong></span><span class="sql-source-hint">Edit and reanalyze · SQL is never executed</span><span class="summary-chevron">⌄</span></summary>
+        <form class="sql-source-editor" method="POST" action="/analyze-sql">
+            <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+            <input type="hidden" name="dialect" value="{{ dialect }}">
+            {% if user.is_authenticated %}
+                <input type="hidden" name="drive_sql_file" value="{{ drive_sql_file }}">
+                <input type="hidden" name="drive_sql_version" value="{{ drive_sql_version }}">
+            {% endif %}
+            <div class="sql-editor-grip" id="sqlEditorGrip" role="separator" aria-orientation="horizontal" aria-label="Resize SQL editor" aria-controls="editableSqlQuery" tabindex="0" hidden></div>
+            <label class="sr-only" for="editableSqlQuery">Analyzed SQL query</label>
+            <textarea id="editableSqlQuery" name="sql" data-line-numbers wrap="off" spellcheck="false" aria-describedby="sqlEditorHelp">{{ sql_query }}</textarea>
+            <div class="sql-editor-actions">
+                <span id="sqlEditorHelp">Drag the top handle to resize · Ctrl + Enter to reanalyze</span>
+                {% include "oracle_metadata_control.html" %}
+                <div class="query-storage-actions">
+                    <button class="button button-small button-outline" id="openLocalSql" type="button">Open local SQL</button>
+                    <input id="localSqlFile" type="file" accept=".sql,.txt,text/plain" hidden>
+                    {% if user.is_authenticated %}<button class="button button-small button-outline" id="openQueryFromDrive" type="button">Open from Drive</button>{% endif %}
+                    <button class="button button-small" type="submit">Reanalyze query <span>↗</span></button>
+                </div>
+            </div>
+            <p class="query-library-status" id="queryDriveStatus" role="status"></p>
+        </form>
+    </details>{% endif %}
+</section>
+
+<div class="diagram-context-menu" id="diagramContextMenu" role="menu" aria-label="Diagram element actions" hidden>
+    <button type="button" role="menuitem" data-context-action="edit">Edit properties</button>
+    <button type="button" role="menuitem" data-context-action="duplicate">Duplicate</button>
+    <button type="button" role="menuitem" data-context-action="copy">Copy</button>
+    <button type="button" role="menuitem" data-context-action="paste">Paste</button>
+    <button type="button" role="menuitem" data-context-action="move-out">Move out of layout</button>
+    <button type="button" role="menuitem" data-context-action="delete">Delete</button>
+    <button type="button" role="menuitem" data-context-action="add">Add an element</button>
+</div>
+
+<dialog id="nodeDialog" class="editor-dialog">
+    <form id="nodeForm">
+        <div class="dialog-head"><div><div class="eyebrow">CUSTOM BOARD</div><h2 id="nodeDialogTitle">Add a node</h2></div><button class="dialog-close" id="closeNodeDialog" type="button" aria-label="Close">×</button></div>
+        <label for="newNodeLabel">Name</label><input id="newNodeLabel" maxlength="80" placeholder="e.g. invoice table" required>
+        {% include "canvas_image_controls.html" %}
+        <label for="newNodeType">Type</label><select id="newNodeType"><option value="SHAPE">Diagram shape</option><option value="TABLE">Table</option><option value="VIEW">View</option><option value="OPERATION">Operation</option><option value="CTE">CTE / query</option><option value="NOTE">Note</option></select>
+        <label for="newNodeShape">Shape / notation</label><select id="newNodeShape"><option value="auto">Match type</option><option value="process">Process · rectangle</option><option value="decision">Decision · diamond</option><option value="data">Data · parallelogram</option><option value="terminator">Start / end · pill</option><option value="ellipse">Ellipse</option><option value="database">Database · cylinder</option><option value="document">Document</option><option value="text">Text only</option><option value="frame">Dashed frame</option><option value="strong-entity">Strong entity · rectangle</option><option value="weak-entity">Weak entity · double rectangle</option><option value="view">View · dashed rectangle</option><option value="relationship">Relationship · diamond</option><option value="identifying-relationship">Identifying relationship · double diamond</option><option value="attribute">Attribute · oval</option><option value="key-attribute">Key attribute · underlined oval</option><option value="multivalued-attribute">Multivalued · double oval</option><option value="derived-attribute">Derived · dashed oval</option><option value="operation">Operation · rounded card</option><option value="cte">CTE / derived query</option><option value="note">Note · paper</option></select>
+        <label for="newNodeDetail">Description <span class="optional-label">Optional</span></label><textarea id="newNodeDetail" rows="3" maxlength="500" placeholder="Add context for this node"></textarea>
+        <label class="checkbox-setting" id="nodeContainerSetting"><input id="newNodeIsContainer" type="checkbox"> Use as a layout container</label>
+        <fieldset class="node-layout-options" id="nodeLayoutOptions" hidden>
+            <legend>Container layout</legend>
+            <label for="newNodeLayoutMode">Arrange children<select id="newNodeLayoutMode"><option value="free">Free positioning</option><option value="horizontal">Horizontal row</option><option value="vertical">Vertical column</option><option value="grid">Grid · fixed columns</option><option value="dynamic">Dynamic grid · fit width</option><option value="steps">Steps scale</option></select></label>
+            <label for="newNodeLayoutColumns">Grid columns<input id="newNodeLayoutColumns" type="number" min="1" max="16" value="2"></label>
+            <label for="newNodeLayoutGap">Item gap (px)<input id="newNodeLayoutGap" type="number" min="0" max="200" value="24"></label>
+            <label for="newNodeLayoutPadding">Container padding (px)<input id="newNodeLayoutPadding" type="number" min="0" max="240" value="28"></label>
+            <fieldset class="step-settings" id="newNodeStepSettings" hidden>
+                <legend>Steps</legend>
+                <p class="detail-lead">Removing a step moves its contents to the nearest remaining step.</p>
+                <div class="step-settings-list" id="newNodeStepList"></div>
+                <button class="tool-button" id="addNodeStepButton" type="button">+ Add step</button>
+            </fieldset>
+            <fieldset class="layout-divider-settings">
+                <legend>Layout dividers</legend>
+                <label id="nodeDividerModeSetting" for="newNodeLayoutDividers">Between tracks<select id="newNodeLayoutDividers">
+                    <option value="none">None</option><option value="rows">Rows</option><option value="columns">Columns</option><option value="both">Rows and columns</option>
+                </select></label>
+                <p class="detail-lead" id="nodeDividerHelp" hidden></p>
+                <div class="layout-divider-appearance" id="nodeDividerAppearance" hidden>
+                    <label for="newNodeDividerStyle">Line style<select id="newNodeDividerStyle"><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option></select></label>
+                    <label for="newNodeDividerWidth">Thickness (px)<input id="newNodeDividerWidth" type="number" min="1" max="12" value="1"></label>
+                    <label class="checkbox-setting" for="newNodeDividerTheme"><input id="newNodeDividerTheme" type="checkbox" checked> Use theme color</label>
+                    <label for="newNodeDividerColor">Line color<input id="newNodeDividerColor" type="color" value="#8294ae" disabled></label>
+                </div>
+            </fieldset>
+            <p class="detail-lead">Drop elements into this frame or group selected elements. Nested containers keep their own layout and move with their parent.</p>
+        </fieldset>
+        <fieldset class="node-appearance" id="nodeAppearance">
+            <legend>Appearance</legend>
+            <label for="newNodeColor">Color<select id="newNodeColor"><option value="">Default</option><option value="blue">Blue</option><option value="teal">Teal</option><option value="violet">Violet</option><option value="amber">Amber</option><option value="rose">Rose</option><option value="gray">Gray</option></select></label>
+            <label for="newNodeWidth">Width (px)<input id="newNodeWidth" type="number" min="100" max="16000" placeholder="Auto"></label>
+            <label for="newNodeHeight">Height (px)<input id="newNodeHeight" type="number" min="48" max="16000" placeholder="Auto"></label>
+            <label for="newNodeLegend">Caption / legend<input id="newNodeLegend" maxlength="180" placeholder="Optional text under the name"></label>
+            <label for="newNodeFontFamily">Font<input id="newNodeFontFamily" list="fontFamilySuggestions" placeholder="Theme default"><datalist id="fontFamilySuggestions"><option value="Arial"><option value="Georgia"><option value="Inter"><option value="Trebuchet MS"><option value="Times New Roman"><option value="Consolas"><option value="Courier New"><option value="Verdana"><option value="Roboto"><option value="Open Sans"><option value="system-ui"><option value="monospace"></datalist></label>
+            <label for="newNodeFontSize">Text size (px)<input id="newNodeFontSize" type="number" min="8" max="48" placeholder="Default"></label>
+            <label for="newNodeFontWeight">Text weight<select id="newNodeFontWeight"><option value="">Default</option><option value="400">Regular</option><option value="500">Medium</option><option value="600">Semibold</option><option value="700">Bold</option></select></label>
+            <label for="newNodeTextAlign">Text alignment<select id="newNodeTextAlign"><option value="">Default</option><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label>
+            <label class="checkbox-setting"><input id="newNodeItalic" type="checkbox"> Italic</label>
+            <label class="checkbox-setting"><input id="newNodeUnderline" type="checkbox"> Underline</label>
+            <label class="checkbox-setting"><input id="newNodeStrike" type="checkbox"> Strikethrough</label>
+            <label for="newNodeTextVertical">Vertical alignment<select id="newNodeTextVertical"><option value="">Default</option><option value="top">Top</option><option value="middle">Middle</option><option value="bottom">Bottom</option></select></label>
+            <label for="newNodeLetterSpacing">Letter spacing (px)<input id="newNodeLetterSpacing" type="number" min="-2" max="16" step="0.1" placeholder="Default"></label>
+            <label for="newNodeLineHeight">Line spacing<input id="newNodeLineHeight" type="number" min="0.8" max="3" step="0.1" placeholder="Default"></label>
+            <label for="newNodeTypeLabel">Type label<select id="newNodeTypeLabel"><option value="">Default</option><option value="show">Show</option><option value="hide">Hide</option></select></label>
+            <label for="newNodeDetailLabel">Description label<select id="newNodeDetailLabel"><option value="">Default</option><option value="show">Show</option><option value="hide">Hide</option></select></label>
+            <label for="newNodeContentPadding">Content inset (px)<input id="newNodeContentPadding" type="number" min="0" max="64" placeholder="Default"></label>
+            <label for="newNodeOpacity">Opacity (%)<input id="newNodeOpacity" type="number" min="10" max="100" placeholder="100"></label>
+        </fieldset>
+        <fieldset class="node-appearance">
+            <legend>Border and fill</legend>
+            <label for="newNodeBorderStyle">Border style<select id="newNodeBorderStyle"><option value="">Default</option><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option><option value="none">No border</option></select></label>
+            <label for="newNodeBorderWidth">Border width (px)<input id="newNodeBorderWidth" type="number" min="1" max="24" placeholder="Default"></label>
+            <label for="newNodeBorderRadius" id="nodeCornerRadiusSetting">Corner radius (px)<input id="newNodeBorderRadius" type="number" min="0" max="240" placeholder="Default"></label>
+            <label for="newNodeShadow">Shadow<select id="newNodeShadow"><option value="">Default</option><option value="none">None</option><option value="soft">Soft</option><option value="strong">Strong</option></select></label>
+            <label class="checkbox-setting"><input id="newNodeTransparentFill" type="checkbox"> Transparent fill</label>
+            <div class="node-custom-colors">
+                <label for="newNodeFillColor">Fill<input id="newNodeFillColor" type="color" value="#ffffff"></label>
+                <label for="newNodeStrokeColor">Border<input id="newNodeStrokeColor" type="color" value="#6689ca"></label>
+                <label for="newNodeTextColor">Text<input id="newNodeTextColor" type="color" value="#243247"></label>
+                <button class="tool-button" id="clearNodeColors" type="button">Default colors</button>
+            </div>
+        </fieldset>
+        <div class="dialog-actions"><button class="button button-outline" id="cancelNodeButton" type="button">Cancel</button><button class="button" id="confirmNodeButton" type="submit">Add node <span>→</span></button></div>
+    </form>
+</dialog>
+<dialog id="edgeDialog" class="editor-dialog">
+    <form id="edgeForm">
+        <div class="dialog-head"><div><div class="eyebrow">CUSTOM BOARD</div><h2 id="edgeDialogTitle">Connect nodes</h2></div><button class="dialog-close" id="closeEdgeDialog" type="button" aria-label="Close">×</button></div>
+        <p id="edgeDirection" class="edge-direction"></p>
+        <label for="newEdgeLabel">Connector label</label><input id="newEdgeLabel" maxlength="80" placeholder="e.g. Approved">
+        <label for="newEdgeType">Connector style</label><select id="newEdgeType"><option value="FLOW">Arrow</option><option value="LINE">Line</option><option value="SUBQUERY">Subquery</option><option value="OUTPUT">Output</option><option value="RELATIONSHIP">ER association</option></select>
+        <label for="newEdgeCardinality">Cardinality</label><select id="newEdgeCardinality"><option value="">Unspecified</option><option value="1:1">One to one · 1:1</option><option value="1:N">One to many · 1:N</option><option value="N:1">Many to one · N:1</option><option value="M:N">Many to many · M:N</option></select>
+        <label for="newEdgeLabelColor">Label color<input id="newEdgeLabelColor" type="color" value="#526782"></label>
+        <div class="edge-label-style">
+            <label for="newEdgeLabelFont">Label font<input id="newEdgeLabelFont" list="fontFamilySuggestions" placeholder="Theme default"></label>
+            <label for="newEdgeLabelSize">Label size (px)<input id="newEdgeLabelSize" type="number" min="8" max="32" placeholder="Default"></label>
+            <label for="newEdgeLabelWeight">Label weight<select id="newEdgeLabelWeight"><option value="">Default</option><option value="400">Regular</option><option value="500">Medium</option><option value="600">Semibold</option><option value="700">Bold</option></select></label>
+            <label class="checkbox-setting"><input id="newEdgeLabelItalic" type="checkbox"> Italic</label>
+            <label class="checkbox-setting"><input id="newEdgeLabelUnderline" type="checkbox"> Underline</label>
+            <label class="checkbox-setting"><input id="newEdgeLabelStrike" type="checkbox"> Strikethrough</label>
+            <label for="newEdgeLabelPosition">Along line (%)<input id="newEdgeLabelPosition" type="number" min="0" max="100" placeholder="50"></label>
+            <label for="newEdgeLabelOffset">Vertical offset (px)<input id="newEdgeLabelOffset" type="number" min="-100" max="100" placeholder="-7"></label>
+            <label for="newEdgeLabelHalo">Text outline (px)<input id="newEdgeLabelHalo" type="number" min="0" max="12" placeholder="Theme default"></label>
+        </div>
+        <fieldset class="node-layout-options connector-appearance">
+            <legend>Line appearance</legend>
+            <label for="newEdgeLineStyle">Line pattern<select id="newEdgeLineStyle"><option value="">Default</option><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option></select></label>
+            <label for="newEdgeLineWidth">Thickness (px)<input id="newEdgeLineWidth" type="number" min="1" max="24" placeholder="Theme default"></label>
+            <label for="newEdgeLineColor">Color<input id="newEdgeLineColor" type="color" value="#7185a6"></label>
+            <label for="newEdgeLineRoute">Route<select id="newEdgeLineRoute"><option value="">Automatic</option><option value="straight">Straight</option><option value="curved">Curved</option><option value="orthogonal">Right angles</option></select></label>
+            <label for="newEdgeLineCap">Line caps<select id="newEdgeLineCap"><option value="">Default</option><option value="butt">Flat</option><option value="round">Round</option><option value="square">Square</option></select></label>
+            <label for="newEdgeLineOpacity">Line opacity (%)<input id="newEdgeLineOpacity" type="number" min="10" max="100" placeholder="100"></label>
+            <label class="checkbox-setting"><input id="newEdgeArrowStart" type="checkbox"> Show start marker</label>
+            <label class="checkbox-setting"><input id="newEdgeArrowEnd" type="checkbox"> Show end marker</label>
+            <label for="newEdgeMarkerShape">Endpoint shape<select id="newEdgeMarkerShape"><option value="">Triangle</option><option value="open">Open arrow</option><option value="diamond">Diamond</option><option value="circle">Circle</option><option value="bar">Bar</option></select></label>
+            <label for="newEdgeMarkerSize">Endpoint size (%)<input id="newEdgeMarkerSize" type="number" min="25" max="250" placeholder="100"></label>
+            <button class="tool-button" id="clearEdgeColors" type="button">Default colors</button>
+        </fieldset>
+        <div class="dialog-actions"><button class="button button-outline" id="cancelEdgeButton" type="button">Cancel</button><button class="button" id="confirmEdgeButton" type="submit">Create link <span>→</span></button></div>
+    </form>
+</dialog>
+<dialog id="draftsDialog" class="editor-dialog">
+    <form id="draftsForm">
+        <div class="dialog-head"><div><h2>Saved drafts</h2></div><button class="dialog-close" id="closeDraftsDialog" type="button" aria-label="Close">×</button></div>
+        <label for="draftName">Save the current canvas as</label><input id="draftName" maxlength="80" placeholder="e.g. Order processing" required>
+        <button class="button button-small" type="submit">Save draft</button>
+        <label for="savedDrafts">Open a saved draft</label><select id="savedDrafts"></select>
+        <button class="button button-small button-outline" id="openDraftButton" type="button">Open draft</button>
+        <p id="draftStatus" class="detail-lead" role="status"></p>
+    </form>
+</dialog>
+
+{% if not is_manual %}
+<dialog id="graphHistoryDialog" class="editor-dialog graph-history-dialog" aria-labelledby="graphHistoryTitle">
+    <form method="dialog" class="dialog-head">
+        <h2 id="graphHistoryTitle">Graph history</h2>
+        <button class="dialog-close" type="submit" aria-label="Close graph history" autofocus>×</button>
+    </form>
+    <div id="graphHistoryVersions" class="graph-history-versions" hidden>
+        <label for="graphHistoryBefore"><span>Before</span><select id="graphHistoryBefore" aria-label="Before version"></select></label>
+        <label for="graphHistoryAfter"><span>After</span><select id="graphHistoryAfter" aria-label="After version"></select></label>
+    </div>
+    <div id="graphHistoryOutput" aria-live="polite"></div>
+</dialog>
+<script src="{% static 'graph-history.js' %}?v=1"></script>
+<script src="{% static 'graph-diff.js' %}?v=3"></script>
+<script src="{% static 'graph-comparison.js' %}?v=1"></script>
+{% endif %}
+{{ result|json_script:"analysisData" }}
+{% if user.is_authenticated %}{% include "drive_picker.html" %}{% endif %}
+<script src="{% static 'canvas-images.js' %}?v=1"></script>
+<script src="{% static 'script.js' %}?v=62" onerror="document.getElementById('graphRuntimeError').hidden=false"></script>
+{% if not is_manual %}
+<script src="{% static 'sql-line-numbers.js' %}?v=3" defer></script>
+<script src="{% static 'query-drive.js' %}?v=5" defer></script>
+{% endif %}
+{% endblock %}

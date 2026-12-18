@@ -1,0 +1,27 @@
+{% load static %}
+<link rel="stylesheet" href="{% static 'drive-picker.css' %}?v=1">
+<dialog class="editor-dialog drive-picker" id="driveDocumentDialog" data-api="{% url 'drive:entries' %}" aria-labelledby="driveDocumentTitle">
+    <form id="driveDocumentForm">
+        {% csrf_token %}
+        <div class="dialog-head">
+            <h2 id="driveDocumentTitle">Application Drive</h2>
+            <button class="dialog-close" id="closeDriveDocument" type="button" aria-label="Close">×</button>
+        </div>
+        <div class="drive-picker-location">
+            <span id="driveDocumentLocation" aria-live="polite">Drive</span>
+            <button class="tool-button" id="driveDocumentUp" type="button" disabled>↑ Up</button>
+        </div>
+        <ul class="drive-picker-entries" id="driveDocumentEntries" aria-label="Drive entries"></ul>
+        <div id="driveDocumentSaveFields" hidden>
+            <label for="driveDocumentName">File name</label>
+            <input id="driveDocumentName" maxlength="140" autocomplete="off">
+        </div>
+        <p id="driveDocumentStatus" class="query-library-status" role="status"></p>
+        <div class="dialog-actions">
+            <a class="button button-small button-outline" href="{% url 'drive:index' %}">Manage files</a>
+            <button type="button" class="button button-small button-outline" id="driveDocumentReplace" hidden>Update open file</button>
+            <button type="submit" class="button button-small" id="driveDocumentSave" hidden>Save here</button>
+        </div>
+    </form>
+</dialog>
+<script src="{% static 'drive-picker.js' %}?v=6"></script>

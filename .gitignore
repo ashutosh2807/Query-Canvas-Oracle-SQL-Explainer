@@ -1,0 +1,10 @@
+.env
+.venv/
+venv/
+sqlglot_example/.venv/
+__pycache__/
+*.py[cod]
+db.sqlite3
+.querycanvas-etl/
+staticfiles/
+.querycanvas-drive/

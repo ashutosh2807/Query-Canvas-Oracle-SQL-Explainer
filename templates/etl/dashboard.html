@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Flow Manager · QueryCanvas{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="{% static 'etl.css' %}?v=3">
+<script src="{% static 'etl.js' %}?v=2" defer></script>
+<section class="etl-shell" data-etl="dashboard" data-base="{% url 'flow_manager' %}">
+    <header class="etl-page-head">
+        <div>
+            <h1>Flow Manager</h1>
+            <p>Schedule Oracle workflows and track runs by report date.</p>
+        </div>
+        <div class="etl-inline etl-actions">
+            <a class="button button-outline" href="{% url 'etl:walkthrough' %}">Walkthrough</a>
+            <a class="button button-outline" href="{% url 'drive:index' %}">Open Drive</a>
+            {% url 'etl:catalog' as etl_catalog_url %}
+            {% if etl_catalog_url %}<a class="button button-outline" href="{{ etl_catalog_url }}">Data lineage</a>{% endif %}
+            {% if can_manage %}<a class="button" href="{% url 'etl:designer_new' %}">＋ New workflow</a>{% endif %}
+        </div>
+    </header>
+
+    <div class="etl-dashboard-layout">
+        <section class="etl-panel etl-dashboard-main" aria-label="Flow Manager views">
+            <nav class="etl-tabs" aria-label="Flow Manager views">
+                <a href="?date={{ selected_date|date:'Y-m-d' }}&amp;tab=runs"{% if active_tab == 'runs' %} aria-current="page"{% endif %}>Run timeline</a>
+                <a href="?date={{ selected_date|date:'Y-m-d' }}&amp;tab=flows"{% if active_tab == 'flows' %} aria-current="page"{% endif %}>Workflows</a>
+                <a href="?date={{ selected_date|date:'Y-m-d' }}&amp;tab=recent"{% if active_tab == 'recent' %} aria-current="page"{% endif %}>Recent</a>
+            </nav>
+
+            {% if active_tab == 'recent' %}
+                <div class="etl-panel-head"><h2>Recently viewed</h2></div>
+                {% if recent %}
+                    <ul class="etl-flow-list">
+                        {% for visit in recent %}
+                            <li><a href="{% url 'etl:designer' visit.flow.id %}">{{ visit.flow.name }}</a><time datetime="{{ visit.visited_at|date:'c' }}">{{ visit.visited_at|date:'d M Y, H:i' }}</time></li>
+                        {% endfor %}
+                    </ul>
+                {% else %}<p class="etl-empty">Workflows you open will appear here.</p>{% endif %}
+            {% elif active_tab == 'flows' %}
+                <div class="etl-panel-head"><h2>Published workflows</h2></div>
+                {% if flows %}
+                    <ul class="etl-flow-list">
+                        {% for flow in flows %}
+                            <li><a href="{% url 'etl:designer' flow.id %}">{{ flow.name }}</a><span>v{{ flow.revision_number }}{% if flow.schedule.enabled %} · Daily at {{ flow.schedule.time|time:'H:i' }}{% endif %}</span></li>
+                        {% endfor %}
+                    </ul>
+                {% else %}<p class="etl-empty">No workflows have been published.</p>{% endif %}
+            {% else %}
+                <nav class="etl-date-nav" aria-label="Report date">
+                    <a class="etl-icon-btn" aria-label="Previous report date" title="Previous report date" href="?date={{ previous_date|date:'Y-m-d' }}&amp;tab=runs">«</a>
+                    <a href="?date={{ yesterday|date:'Y-m-d' }}&amp;tab=runs"{% if selected_date == yesterday %} aria-current="date"{% endif %}>Yesterday</a>
+                    <a class="etl-selected-date" href="?date={{ today|date:'Y-m-d' }}&amp;tab=runs"
+                        title="Go to today" aria-label="{{ selected_date|date:'d-M-Y' }}, go to today"{% if selected_date == today %} aria-current="date"{% endif %}>
+                        <time datetime="{{ selected_date|date:'Y-m-d' }}">{{ selected_date|date:'d-M-Y' }}</time>
+                    </a>
+                    <a href="?date={{ tomorrow|date:'Y-m-d' }}&amp;tab=runs"{% if selected_date == tomorrow %} aria-current="date"{% endif %}>Tomorrow</a>
+                    <a class="etl-icon-btn" aria-label="Next report date" title="Next report date" href="?date={{ next_date|date:'Y-m-d' }}&amp;tab=runs">»</a>
+                </nav>
+                {% if history_flow %}
+                    <div class="etl-panel-head">
+                        <div>
+                            <h2>Run history · {{ history_flow.name }}</h2>
+                            <small>{{ history.paginator.count }} attempt{{ history.paginator.count|pluralize }} for {{ selected_date|date:'d M Y' }}</small>
+                        </div>
+                        <a href="?date={{ selected_date|date:'Y-m-d' }}&amp;tab=runs">Back to timeline</a>
+                    </div>
+                    {% if history %}
+                        {% include "etl/timeline_table.html" with timeline_runs=history %}
+                        {% include "etl/timeline_pagination.html" with timeline_page=history %}
+                    {% else %}
+                        <p class="etl-empty">This workflow has no attempts for the selected report date.</p>
+                    {% endif %}
+                {% elif runs %}
+                    <div class="etl-panel-head">
+                        <h2>Runs for {{ selected_date|date:'d M Y' }}</h2>
+                        <span>{{ runs.paginator.count }} workflow{{ runs.paginator.count|pluralize }}{% if timing.avg_runtime_ms != None %} · Avg. successful run {{ timing.avg_runtime_ms|floatformat:0 }} ms{% endif %}</span>
+                    </div>
+                    {% include "etl/timeline_table.html" with timeline_runs=runs %}
+                    {% include "etl/timeline_pagination.html" with timeline_page=runs %}
+                {% else %}<p class="etl-empty">No runs are recorded for this report date.</p>{% endif %}
+            {% endif %}
+        </section>
+
+        <aside class="etl-panel etl-calendar-panel">
+            <div class="etl-panel-head"><h2>Calendar</h2></div>
+            <div class="etl-calendar" id="etlCalendar" data-selected="{{ selected_date|date:'Y-m-d' }}" data-today="{{ today|date:'Y-m-d' }}"></div>
+            <form class="etl-calendar-form" action="{% url 'flow_manager' %}" method="get">
+                <label for="etlCalendarDate">Go to report date</label>
+                <div class="etl-inline">
+                    <input id="etlCalendarDate" type="date" name="date" value="{{ selected_date|date:'Y-m-d' }}" required>
+                    <input type="hidden" name="tab" value="runs">
+                    <button class="button button-outline button-small" type="submit">Go</button>
+                </div>
+            </form>
+        </aside>
+    </div>
+</section>
+{% endblock %}

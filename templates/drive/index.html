@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% load static l10n %}
+
+{% block title %}Drive · QueryCanvas{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="{% static 'drive.css' %}?v=10">
+<link rel="stylesheet" href="{% static 'sql-line-numbers.css' %}?v=2">
+<link rel="stylesheet" href="{% static 'pdf-viewer.css' %}?v=1">
+<link rel="stylesheet" href="{% static 'graph-comparison.css' %}?v=1">
+<link rel="stylesheet" href="{% static 'drive-transfers.css' %}?v=2">
+
+<section id="driveApp" class="drive-shell" data-file-view="details" data-root-url="{% url 'drive:index' %}" data-query-url="{% url 'dashboard' %}" data-designer-url="{% url 'manual_diagram' %}"{% if show_procedure_workbench %} data-procedure-url="{% url 'procedure_workbench' %}"{% endif %} aria-labelledby="driveTitle"
+    data-upload-max-files="{{ upload_max_files|unlocalize }}" data-upload-max-folders="{{ upload_max_folders|unlocalize }}"
+    data-upload-max-file-bytes="{{ upload_max_file_bytes|unlocalize }}" data-upload-max-batch-bytes="{{ upload_max_batch_bytes|unlocalize }}"
+    data-upload-max-text-bytes="{{ upload_max_text_bytes|unlocalize }}" data-upload-max-depth="{{ upload_max_depth|unlocalize }}"
+    data-upload-text-extensions="{{ upload_text_extensions }}">
+    <header class="drive-header">
+        <h1 id="driveTitle">Drive</h1>
+        <div class="drive-header-actions">
+            <button id="driveNewFolder" class="button button-outline" type="button" disabled><span class="drive-button-glyph" aria-hidden="true">＋</span> New folder</button>
+            <button id="driveUpload" class="button" type="button" disabled><span class="drive-button-glyph" aria-hidden="true">↑</span> Upload files</button>
+            <button id="driveUploadFolder" class="button button-outline" type="button" title="Choose a folder, or drag it into Drive to include empty folders" disabled><span class="drive-button-glyph" aria-hidden="true">▱</span> Upload folder</button>
+            <label class="sr-only" for="driveFileInput">Choose files to upload</label>
+            <input id="driveFileInput" type="file" accept="{{ upload_extensions }}" multiple hidden>
+            <input id="driveFolderInput" type="file" webkitdirectory multiple aria-label="Choose a folder to upload" hidden>
+        </div>
+        <button id="driveTransfersToggle" class="button button-outline drive-transfers-toggle" type="button" aria-controls="driveTransfersPanel" aria-expanded="false" disabled>
+            <span class="drive-button-glyph" aria-hidden="true">⇅</span> Transfers <span id="driveTransferCount" class="drive-transfer-count" aria-hidden="true" hidden></span>
+        </button>
+    </header>
+
+    <div class="drive-browser">
+        <aside class="drive-sidebar">
+            <nav aria-label="Drive">
+                <h2>Directory</h2>
+                <ul>
+                    <li><a id="driveRootLink" href="{% url 'drive:index' %}" aria-current="page" data-drive-root-drop><span class="drive-drive-icon" aria-hidden="true"></span> All files</a></li>
+                    <li><a data-workspace-root="queries" hidden><span class="drive-drive-icon" aria-hidden="true"></span> /queries</a></li>
+                    <li><a data-workspace-root="user_data" hidden><span class="drive-drive-icon" aria-hidden="true"></span> /usr_data</a></li>
+                </ul>
+            </nav>
+            <section id="driveQuota" class="drive-quota" aria-label="Your storage" hidden>
+                <div class="drive-quota-summary">
+                    <div id="driveQuotaRing" class="drive-quota-ring" aria-hidden="true"><span id="driveQuotaPercent"></span></div>
+                    <div>
+                        <h2>Your storage</h2>
+                        <p id="driveQuotaText"></p>
+                        <p id="driveQuotaWarning" class="drive-quota-warning" role="status" hidden></p>
+                    </div>
+                </div>
+                <progress id="driveQuotaBar" class="sr-only" aria-label="Storage used"></progress>
+                <a class="drive-quota-link" href="{% url 'organization:storage' %}">{% if user.is_superuser %}Storage quotas{% else %}Storage settings{% endif %} <span aria-hidden="true">↗</span></a>
+            </section>
+        </aside>
+
+        <section id="driveDropZone" class="drive-files" aria-labelledby="driveFolderTitle">
+            <div class="drive-file-head">
+                <nav class="drive-breadcrumbs" aria-label="Directory path" hidden><ol id="driveBreadcrumbs"></ol></nav>
+                <div class="drive-list-heading">
+                    <div><h2 id="driveFolderTitle" tabindex="-1">All files</h2><p id="driveItemCount"></p></div>
+                    <div id="driveSelectionBar" class="drive-selection" hidden>
+                        <span id="driveSelectionCount"></span>
+                        <button id="driveSelectionCopy" class="button button-outline button-small" type="button" disabled><span aria-hidden="true">▣</span> Copy</button>
+                        <button id="driveSelectionMove" class="button button-outline button-small" type="button" disabled><span aria-hidden="true">→</span> Move</button>
+                        <button id="driveSelectionZip" class="button button-outline button-small" type="button" disabled><span aria-hidden="true">↓</span> Download ZIP</button>
+                        <button id="driveSelectionDelete" class="button button-outline button-small drive-danger-button" type="button" disabled>Delete</button>
+                        <button id="driveSelectionClear" class="drive-quiet-button" type="button">Clear</button>
+                    </div>
+                </div>
+                <div class="drive-view-toolbar">
+                    <label class="drive-select-all"><input id="driveSelectAll" type="checkbox" aria-label="Select all items" disabled> Select all</label>
+                    <div class="drive-view-options" id="driveViewOptions" role="group" aria-label="File view">
+                        <button type="button" data-drive-view="grid" aria-label="Grid view" aria-controls="driveItems" aria-pressed="false"><span class="drive-view-icon" aria-hidden="true"></span>Grid</button>
+                        <button type="button" data-drive-view="list" aria-label="List view" aria-controls="driveItems" aria-pressed="false"><span class="drive-view-icon" aria-hidden="true"></span>List</button>
+                        <button type="button" data-drive-view="details" aria-label="Details view" aria-controls="driveItems" aria-pressed="true"><span class="drive-view-icon" aria-hidden="true"></span>Details</button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="driveListProgress" class="drive-list-progress" hidden></div>
+            <p id="driveStatus" class="drive-status" role="status" aria-atomic="true"></p>
+            <div id="driveItems">
+                <div id="driveTableWrap" class="drive-table-wrap" hidden>
+                    <table class="drive-table">
+                        <caption class="sr-only">Items in the current directory</caption>
+                        <thead><tr>
+                            <th scope="col" class="drive-check"><span class="sr-only">Selection</span></th>
+                            <th scope="col" class="drive-name-column">Name</th>
+                            <th scope="col" class="drive-owner-column">Owner</th>
+                            <th scope="col" class="drive-date-column">Modified</th>
+                            <th scope="col" class="drive-size-column">Size</th>
+                            <th scope="col" class="drive-actions-column"><span class="sr-only">Actions</span></th>
+                        </tr></thead>
+                        <tbody id="driveRows"></tbody>
+                    </table>
+                </div>
+                <ul id="driveCards" class="drive-cards" role="list" aria-label="Items in the current directory" hidden></ul>
+            </div>
+            <div id="driveEmpty" class="drive-empty" hidden>
+                <span class="drive-kind-icon" data-kind="folder" aria-hidden="true"></span>
+                <h3>No files here yet</h3>
+                <p id="driveEmptyText"></p>
+            </div>
+            <p id="driveDropHint" class="drive-drop-note" hidden>Ctrl or Command-click toggles an item, Shift-click selects a range. Drag items onto a folder to move them, or hold Ctrl or Command to copy.</p>
+            <div id="driveDropOverlay" class="drive-drop-overlay" aria-hidden="true" hidden><strong>Drop to upload files</strong></div>
+        </section>
+        <section id="driveTransfersPanel" class="drive-transfers-panel" aria-labelledby="driveTransfersTitle" hidden>
+            <header class="drive-transfers-head">
+                <h2 id="driveTransfersTitle">Transfers</h2>
+                <button id="driveTransfersClose" class="drive-icon-button" type="button" aria-label="Close transfers">×</button>
+            </header>
+            <p id="driveTransfersEmpty" class="drive-transfers-note">No transfers yet.</p>
+            <ul id="driveTransferJobs" class="drive-transfer-jobs" role="list" aria-label="Transfer jobs"></ul>
+            <footer id="driveTransfersFooter" class="drive-transfers-foot" hidden>
+                <p id="driveTransfersKeepOpen" class="drive-transfers-note" hidden>Keep this Drive tab open while transfers run.</p>
+                <button id="driveTransfersClear" class="drive-quiet-button" type="button" hidden>Clear finished</button>
+            </footer>
+        </section>
+    </div>
+    <span id="driveTransfersAnnouncement" class="sr-only" role="status" aria-atomic="true"></span>
+    <form id="driveCSRF" hidden>{% csrf_token %}</form>
+</section>
+
+<dialog id="driveActionDialog" class="drive-dialog" aria-labelledby="driveActionTitle">
+    <form id="driveActionForm">
+        <header class="drive-dialog-header">
+            <h2 id="driveActionTitle"></h2>
+            <button type="button" class="drive-icon-button" data-drive-close aria-label="Close dialog">×</button>
+        </header>
+        <div id="driveActionBody" class="drive-dialog-body"></div>
+        <div id="driveActionProgress" class="drive-action-progress" hidden></div>
+        <p id="driveActionError" class="drive-status drive-error" role="alert" hidden></p>
+        <footer class="drive-dialog-foot">
+            <button class="button button-outline button-small" type="button" data-drive-close>Cancel</button>
+            <button class="button button-small" id="driveActionSubmit" type="submit"></button>
+        </footer>
+    </form>
+</dialog>
+
+<dialog id="driveShareDialog" class="drive-dialog drive-share-dialog" aria-labelledby="driveShareTitle">
+    <header class="drive-dialog-header">
+        <h2 id="driveShareTitle">Share access</h2>
+        <button type="button" class="drive-icon-button" data-drive-close aria-label="Close sharing dialog">×</button>
+    </header>
+    <div class="drive-dialog-body">
+        <p id="driveShareDescription" class="drive-item-description"></p>
+        <div class="drive-share-link">
+            <label for="driveShareLink">Item link</label>
+            <input id="driveShareLink" type="url" readonly>
+            <button id="driveCopyShareLink" class="button button-outline button-small" type="button">Copy link</button>
+        </div>
+        <form id="driveShareForm" class="drive-share-form">
+            <div class="drive-share-recipient">
+                <label for="driveRecipientKind">Share with
+                    <select id="driveRecipientKind"><option value="username">User</option><option value="group">Group</option></select>
+                </label>
+                <label for="driveRecipient"><span id="driveRecipientLabel">Username</span>
+                    <input id="driveRecipient" type="text" required maxlength="150" autocomplete="off">
+                </label>
+            </div>
+            <fieldset>
+                <legend>Permissions</legend>
+                <div id="driveSharePermissions" class="drive-permissions"></div>
+            </fieldset>
+            <div class="drive-share-expiration">
+                <label for="driveShareExpiry">Expires <small>Optional · local time</small>
+                    <input id="driveShareExpiry" type="datetime-local">
+                </label>
+                <button id="driveShareSubmit" class="button button-small" type="submit">Grant access</button>
+            </div>
+        </form>
+        <p id="driveShareStatus" class="drive-status" role="status" aria-atomic="true"></p>
+        <h3 class="drive-share-list-title">Direct access grants</h3>
+        <ul id="driveShareList" class="drive-share-list"></ul>
+    </div>
+</dialog>
+
+<noscript><p class="drive-shell">Turn on JavaScript to browse and manage the file directory.</p></noscript>
+<script src="{% static 'drive-preview-tools.js' %}?v=3" defer></script>
+<script src="{% static 'sql-line-numbers.js' %}?v=3" defer></script>
+<script src="{% static 'drive-text-editor.js' %}?v=5" defer></script>
+<script src="{% static 'graph-diff.js' %}?v=3" defer></script>
+<script src="{% static 'graph-comparison.js' %}?v=1" defer></script>
+<script src="{% static 'drive-version-history.js' %}?v=2" defer></script>
+<script src="{% static 'drive-folder-upload.js' %}?v=1" defer></script>
+<script src="{% static 'drive-transfer-panel.js' %}?v=1" defer></script>
+<script src="{% static 'drive-transfer-queue.js' %}?v=1" defer></script>
+<script src="{% static 'drive.js' %}?v=15" defer></script>
+{% endblock %}

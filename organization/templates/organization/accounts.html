@@ -1,0 +1,82 @@
+{% extends "organization/settings_base.html" %}
+
+{% block settings_content %}
+<div class="settings-storage">
+    <section class="org-access-card org-access-records" aria-labelledby="settings-accounts">
+        <header>
+            <h2 id="settings-accounts">User accounts</h2>
+            <form method="get" role="search" class="org-filter" aria-label="Find user accounts">
+                <label for="account-search">Username</label>
+                <input type="search" id="account-search" name="q" value="{{ account_query }}" placeholder="Search accounts" maxlength="150">
+                <button type="submit" class="tool-button">Search</button>
+                {% if account_query %}<a class="quiet-link" href="{% url 'organization:accounts' %}">Clear</a>{% endif %}
+            </form>
+        </header>
+        {% if account_page.object_list %}
+        <div class="org-table-scroll" tabindex="0">
+            <table>
+                <thead><tr><th scope="col">Account</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+                <tbody>
+                    {% for account in account_page %}
+                    <tr>
+                        <td><strong>{{ account.get_username }}</strong>{% if account.is_superuser %}<small>Super-admin</small>{% endif %}</td>
+                        <td><span class="org-grant-status"{% if account.is_active %} data-state="active"{% endif %}>{% if account.is_active %}Enabled{% else %}Disabled{% endif %}</span></td>
+                        <td>{% if not account.is_superuser %}
+                            <form method="post" action="{% url 'organization:account_state' account.pk %}">
+                                {% csrf_token %}
+                                {% if account.is_active %}
+                                <button class="tool-button org-revoke" type="submit" name="enable" value="0" aria-label="Disable {{ account.get_username }}">Disable</button>
+                                {% else %}
+                                <button class="tool-button" type="submit" name="enable" value="1" aria-label="Enable {{ account.get_username }}">Enable</button>
+                                {% endif %}
+                            </form>
+                        {% endif %}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if account_page.has_other_pages %}
+        <nav class="org-pagination" aria-label="Account pages">
+            {% if account_page.has_previous %}<a href="?q={{ account_query|urlencode }}&amp;page={{ account_page.previous_page_number }}&amp;groups={{ group_page.number }}">Previous</a>{% endif %}
+            <span>Page {{ account_page.number }} of {{ account_page.paginator.num_pages }}</span>
+            {% if account_page.has_next %}<a href="?q={{ account_query|urlencode }}&amp;page={{ account_page.next_page_number }}&amp;groups={{ group_page.number }}">Next</a>{% endif %}
+        </nav>
+        {% endif %}
+        {% else %}
+        <p class="org-empty">No accounts match your search.</p>
+        {% endif %}
+    </section>
+
+    <section class="org-access-card org-access-records" aria-labelledby="settings-groups">
+        <header>
+            <h2 id="settings-groups">Groups</h2>
+            <form method="post" class="settings-inline-form">
+                {% csrf_token %}
+                <div class="org-field">
+                    {{ create_group.name.label_tag }}
+                    {{ create_group.name }}
+                    {{ create_group.name.errors }}
+                </div>
+                <button type="submit" class="button button-small">Create group</button>
+            </form>
+        </header>
+        {% if group_page.object_list %}
+        <ul class="settings-group-list" aria-label="Groups">
+            {% for group in group_page %}
+            <li><a href="{% url 'organization:group' group.pk %}">{{ group.name }}<span aria-hidden="true">›</span></a></li>
+            {% endfor %}
+        </ul>
+        {% if group_page.has_other_pages %}
+        <nav class="org-pagination" aria-label="Group pages">
+            {% if group_page.has_previous %}<a href="?q={{ account_query|urlencode }}&amp;page={{ account_page.number }}&amp;groups={{ group_page.previous_page_number }}#settings-groups">Previous</a>{% endif %}
+            <span>Page {{ group_page.number }} of {{ group_page.paginator.num_pages }}</span>
+            {% if group_page.has_next %}<a href="?q={{ account_query|urlencode }}&amp;page={{ account_page.number }}&amp;groups={{ group_page.next_page_number }}#settings-groups">Next</a>{% endif %}
+        </nav>
+        {% endif %}
+        {% else %}
+        <p class="org-empty">No groups yet.</p>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}QueryCanvas · SQL workbench{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="{% static 'sql-line-numbers.css' %}?v=2">
+<section class="workspace-shell">
+    <div class="workspace-intro">
+        <div>
+            <div class="eyebrow"><span class="eyebrow-dot"></span> SQL workbench</div>
+            <h1>Turn a query into a map.</h1>
+            <p>Explore the structure of your SQL. Your query is never executed.</p>
+        </div>
+        <div class="workspace-actions"><div class="local-badge"><span>●</span> Read-only analysis</div><a class="button button-outline" href="{% url 'manual_diagram' %}">Workflow Designer <span>↗</span></a></div>
+    </div>
+
+    <form class="query-card" method="POST" action="/analyze-sql">
+        <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+        {% if user.is_authenticated %}
+            <input type="hidden" name="drive_sql_file">
+            <input type="hidden" name="drive_sql_version">
+        {% endif %}
+        <div class="query-card-head">
+            <div><span class="step-number">01</span><strong>Paste your SQL</strong><span class="muted"> · CTEs, JOINs, nested queries, and DML</span></div>
+            <div class="query-analysis-options">
+                <label class="dialect-control" for="dialect">Dialect
+                    <select name="dialect" id="dialect">
+                        <option value="oracle">Oracle</option>
+                        <option value="postgres">PostgreSQL</option>
+                        <option value="mysql">MySQL</option>
+                        <option value="sqlite">SQLite</option>
+                        <option value="tsql">SQL Server</option>
+                        <option value="snowflake">Snowflake</option>
+                    </select>
+                </label>
+                {% include "oracle_metadata_control.html" %}
+            </div>
+        </div>
+        <label class="sr-only" for="sql">SQL query</label>
+        <textarea name="sql" id="sql" class="sql-editor" data-line-numbers wrap="off" spellcheck="false" required aria-describedby="query-note">WITH recent_orders AS (
+    SELECT order_id, customer_id, amount
+    FROM orders
+    WHERE order_date > :start_date
+), regional_totals AS (
+    SELECT c.region, SUM(r.amount) AS total
+    FROM recent_orders r
+    JOIN customers c ON r.customer_id = c.customer_id
+    WHERE c.customer_id IN (
+        SELECT customer_id FROM loyalty_members WHERE active = 1
+    )
+    GROUP BY c.region
+)
+SELECT region, total
+FROM regional_totals
+ORDER BY total DESC;</textarea>
+        <div class="query-card-foot">
+            <span id="query-note" class="editor-note"><span class="status-dot"></span> Parse and visualize · no database connection required</span>
+            <div class="query-card-actions">
+                <button class="button button-outline" id="openLocalSql" type="button">Open local SQL</button>
+                <input id="localSqlFile" type="file" accept=".sql,.txt,text/plain" hidden>
+                {% if user.is_authenticated %}
+                    <button class="button button-outline" id="openQueryFromDrive" type="button">Open from Drive</button>
+                    <button class="button button-outline" id="saveQueryToDrive" type="button">Save to Drive</button>
+                {% endif %}
+                <button class="button button-outline" id="openQueryLibrary" type="button" aria-controls="queryLibrary" aria-expanded="false" disabled>{% if user.is_authenticated %}Browser saves{% else %}Save query{% endif %}</button>
+                <button class="button" type="submit">Build query map <span>→</span></button>
+            </div>
+        </div>
+    </form>
+    <p class="query-library-status" id="queryDriveStatus" role="status"></p>
+
+    <details class="query-library" id="queryLibrary" data-library-key="{{ query_library_key }}">
+        <summary><strong>Saved queries</strong><span>Stored in this browser</span></summary>
+        <div class="query-library-controls">
+            <form class="query-library-save" id="saveQueryForm">
+                <label for="savedQueryName">Query name
+                    <input id="savedQueryName" required maxlength="80" placeholder="Monthly orders">
+                </label>
+                <button class="button button-small" id="saveQuery" type="submit" disabled>Save current SQL</button>
+            </form>
+            <div class="query-library-manage">
+                <label for="savedQueryList">Saved query
+                    <select id="savedQueryList" disabled><option value="">No saved queries</option></select>
+                </label>
+                <button class="button button-small button-outline" id="loadQuery" type="button" disabled>Load</button>
+                <button class="button button-small button-outline" id="removeQuery" type="button" disabled>Delete</button>
+            </div>
+        </div>
+        <p class="query-library-status" id="savedQueryStatus" role="status" aria-atomic="true"></p>
+    </details>
+</section>
+{% if user.is_authenticated %}{% include "drive_picker.html" %}{% endif %}
+<script src="{% static 'sql-line-numbers.js' %}?v=3" defer></script>
+<script src="{% static 'query-library.js' %}?v=4" defer></script>
+<script src="{% static 'query-drive.js' %}?v=5" defer></script>
+{% endblock %}

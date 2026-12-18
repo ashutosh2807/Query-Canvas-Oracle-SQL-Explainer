@@ -1,0 +1,46 @@
+.procedure-system-option {
+    display: flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; font-size: 12px;
+}
+.procedure-system-option input { accent-color: var(--blue); margin: 0; width: 15px; height: 15px; }
+#procedureWorkbench[data-map="true"] :is(.procedure-explorer-tabs,[data-explorer-pane],#procedureAnalysis) { display: none; }
+#procedureMap { font-size: 12px; }
+#procedureMap .procedure-analysis-bar { gap: 6px; padding-inline-end: 10px; }
+#procedureMap .procedure-actions { padding-block: 5px; }
+#procedureMap .procedure-graph-layout { border-radius: 0; border-inline: none; }
+#mapCanvas { display: block; width: 100%; touch-action: none; }
+#mapSummary, #mapHint, #mapMatches, #mapNotices { color: var(--muted); padding: 8px 10px; }
+#mapSummary { font-variant-numeric: tabular-nums; }
+#mapFocus { padding: 6px 12px; font-weight: 600; background: var(--workspace-tint); overflow-wrap: anywhere; }
+#mapFocus small { display: block; font-weight: 400; color: var(--muted); font-size: 11px; margin-top: 3px; }
+#mapOrigins { border-block: 1px solid var(--line); padding-block: 10px; }
+#mapOrigins p { margin: 6px 0; font-size: 11px; }
+#mapOrigins button[aria-pressed="true"] { border-color: var(--procedure-accent); background: var(--workspace-tint); }
+#mapOrigins ol { padding-inline-start: 24px; margin: 6px 0; }
+#mapOrigins li::marker { color: var(--procedure-accent); font-weight: 700; }
+#mapOrigins li > small { color: var(--muted); font-size: 11px; }
+#mapHint { line-height: 1.5; }
+#mapMatches { font-size: 11px; }
+#mapInspector { overflow-wrap: anywhere; }
+#mapInspector h3 { font-size: 14px; line-height: 1.45; }
+#mapInspector p { line-height: 1.5; color: var(--muted); }
+#mapInspector .procedure-result-tabs { padding-inline: 0; }
+#mapInspector .procedure-relation { margin-block: 5px; }
+#mapInspector .procedure-relation:hover { border-color: var(--procedure-accent); }
+#mapInspector .map-trace { display: flex; gap: 5px; flex-wrap: wrap; }
+#mapInspector .map-trace [aria-pressed="true"] { border-color: var(--procedure-accent); background: var(--workspace-tint); }
+#mapNotices summary { cursor: pointer; color: var(--ink); }
+#mapNotices ul { overflow: auto; max-height: 120px; padding: 7px 18px; overflow-wrap: anywhere; }
+#mapPages, .map-pages, .map-progress { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#mapPages { padding: 4px 8px; }
+.map-progress { padding: 9px 12px; background: var(--surface-soft); }
+.map-progress progress { width: 110px; accent-color: var(--blue); height: 9px; }
+#mapStatus { flex: 1; overflow-wrap: anywhere; }
+#mapStatus[data-error="true"] { color: var(--ink); font-weight: 600; }
+#mapExplorer select { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); padding: 7px; font-size: 12px; }
+#mapList button { font-family: var(--workspace-code); }
+#mapExplorer .procedure-explorer-scroll { max-height: clamp(160px, calc(65vh - 135px), 510px); }
+#mapList small { color: var(--muted); display: block; padding-top: 4px; }
+@media(max-width:760px) {
+    #procedureMap .procedure-actions { padding-inline-start: 8px; }
+    #mapInspector { border-top: 1px solid var(--line); }
+}

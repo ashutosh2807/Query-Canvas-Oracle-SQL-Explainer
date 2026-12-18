@@ -1,0 +1,11 @@
+{% if timeline_page.has_other_pages %}
+    <nav class="etl-inline etl-timeline-pagination" aria-label="Timeline pages">
+        {% if timeline_page.has_previous %}
+            <a href="?date={{ selected_date|date:'Y-m-d' }}{% if history_flow %}&amp;attempts={{ history_flow.pk }}{% endif %}&amp;page={{ timeline_page.previous_page_number }}">Previous</a>
+        {% endif %}
+        <span>Page {{ timeline_page.number }} of {{ timeline_page.paginator.num_pages }}</span>
+        {% if timeline_page.has_next %}
+            <a href="?date={{ selected_date|date:'Y-m-d' }}{% if history_flow %}&amp;attempts={{ history_flow.pk }}{% endif %}&amp;page={{ timeline_page.next_page_number }}">Next</a>
+        {% endif %}
+    </nav>
+{% endif %}

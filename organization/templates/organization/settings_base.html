@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Settings · QueryCanvas{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="{% static 'organization/access.css' %}?v=2">
+<link rel="stylesheet" href="{% static 'organization/settings.css' %}?v=3">
+<section class="workspace-settings org-access" aria-labelledby="settings-heading">
+    <aside class="settings-sidebar">
+        <div class="settings-sidebar-content">
+            <header class="settings-heading">
+                <h1 id="settings-heading">Settings</h1>
+            </header>
+            <nav class="settings-nav" aria-label="Settings sections">
+                <div class="settings-nav-group" role="group" aria-labelledby="settings-personal">
+                    <h2 id="settings-personal">Personal</h2>
+                    <ul>
+                        <li><a href="{% url 'organization:settings' %}"{% if settings_tab == 'workspace' %} aria-current="page"{% endif %}>Workspace</a></li>
+                        <li><a href="{% url 'organization:editor' %}"{% if settings_tab == 'editor' %} aria-current="page"{% endif %}>Editor</a></li>
+                        <li><a href="{% url 'organization:storage' %}"{% if settings_tab == 'storage' %} aria-current="page"{% endif %}>Storage</a></li>
+                    </ul>
+                </div>
+                {% if manageable_sections or user.is_superuser %}
+                <div class="settings-nav-group" role="group" aria-labelledby="settings-administration">
+                    <h2 id="settings-administration">Administration</h2>
+                    <ul>
+                        {% if 'flow' in manageable_sections %}
+                        <li><a href="{% url 'organization:oracle' %}"{% if settings_tab == 'oracle' %} aria-current="page"{% endif %}>Oracle connections</a></li>
+                        {% endif %}
+                        {% if manageable_sections %}
+                        <li><a href="{% url 'organization:workspaces' %}"{% if settings_tab == 'workspaces' %} aria-current="page"{% endif %}>Workspace access</a></li>
+                        <li><a href="{% url 'organization:access' %}"{% if settings_tab == 'access' %} aria-current="page"{% endif %}>Access policies</a></li>
+                        {% endif %}
+                        {% if user.is_superuser %}
+                        <li><a href="{% url 'organization:accounts' %}"{% if settings_tab == 'accounts' %} aria-current="page"{% endif %}>Users &amp; groups</a></li>
+                        {% endif %}
+                    </ul>
+                </div>
+                {% endif %}
+            </nav>
+        </div>
+    </aside>
+    <div class="settings-workspace">
+        {% block settings_content %}{% endblock %}
+    </div>
+</section>
+{% endblock %}

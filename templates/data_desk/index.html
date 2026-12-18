@@ -1,0 +1,230 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Data Desk · QueryCanvas{% endblock %}
+{% block body_class %}data-desk-page{% endblock %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="{% static 'data-desk.css' %}?v=6">
+<link rel="stylesheet" href="{% static 'sql-line-numbers.css' %}?v=2">
+{% endblock %}
+
+{% block content %}
+<section id="dataDesk" class="data-desk"
+    data-jobs="{% url 'data_desk:jobs' %}" data-workflows="{% url 'data_desk:workflows' %}"
+    data-binds="{% url 'data_desk:bind_names' %}"
+    data-plan="{% url 'data_desk:plan' %}" data-preview="{% url 'data_desk:preview' %}" data-target="{% url 'data_desk:target' %}"
+    data-drive="{% url 'drive:index' %}">
+    {% csrf_token %}
+    <header class="data-desk-header">
+        <h1>Data Desk</h1>
+        <div class="data-desk-actions data-connection-tools">
+            <label for="dataProfile">Oracle connection</label>
+            <select id="dataProfile"{% if not profiles %} disabled{% endif %}>
+                <option value="">{% if profiles %}Choose a connection{% else %}No connection configured{% endif %}</option>
+                {% for name, state in profiles.items %}<option value="{{ name }}" data-state="{{ state.status }}" data-checked="{{ state.checked_at|date:'c' }}"{% if not state.report_allowed %} data-report-restricted{% endif %}{% if profiles|length == 1 %} selected{% endif %}>{{ name }}</option>{% endfor %}
+            </select>
+            <span id="dataConnectionState" class="data-connection-state" hidden></span>
+            <a href="{% url 'organization:oracle' %}" class="tool-button">Oracle settings</a>
+        </div>
+    </header>
+    <div class="data-desk-layout">
+        <nav class="data-desk-nav" aria-label="Data Desk views">
+            <button type="button" data-desk-view="export" aria-pressed="true">Export reports</button>
+            <button type="button" data-desk-view="import" aria-pressed="false">Import data</button>
+            <button type="button" data-desk-view="jobs" aria-pressed="false">Jobs <span id="dataJobCount"></span></button>
+            <a href="{{ query_folder_url }}">Query files in Drive <span aria-hidden="true">↗</span></a>
+        </nav>
+        <div class="data-desk-body">
+            <div class="data-workflows" id="dataWorkflows">
+                <div class="data-desk-actions">
+                    <label for="dataWorkflow">Saved workflow</label>
+                    <select id="dataWorkflow"><option value="">Choose a workflow</option></select>
+                    <button class="tool-button" type="button" id="dataLoadWorkflow">Load</button>
+                    <button class="tool-button" type="button" id="dataRemoveWorkflow">Remove</button>
+                    <button class="tool-button" type="button" id="dataNewWorkflow">New workflow</button>
+                </div>
+                <div class="data-desk-actions data-workflow-save">
+                    <label class="sr-only" for="dataWorkflowName">Workflow name</label>
+                    <input id="dataWorkflowName" placeholder="Workflow name" maxlength="120">
+                    <button class="tool-button" type="button" id="dataSaveWorkflow">Save workflow</button>
+                </div>
+            </div>
+            <p id="dataDeskStatus" class="data-desk-status" role="status">{{ profile_error|default_if_none:'' }}</p>
+
+            <section class="data-desk-pane" data-desk-pane="export" aria-labelledby="dataExportTitle">
+                <div class="data-desk-pane-head">
+                    <h2 id="dataExportTitle">Export reports</h2>
+                </div>
+                <div class="data-export-layout">
+                    <section class="data-query-list" aria-labelledby="dataQueryListTitle">
+                        <header class="data-query-list-head">
+                            <h3 id="dataQueryListTitle">Batch queries</h3>
+                            <div class="data-desk-actions">
+                                <button type="button" class="tool-button" id="dataAddQuery">Add query</button>
+                                <button type="button" class="tool-button" id="dataImportQueryFolder">Import SQL folder</button>
+                            </div>
+                            <input id="dataQueryFolderInput" type="file" webkitdirectory multiple aria-label="Choose a SQL folder" hidden>
+                        </header>
+                        <ul id="dataQueries"></ul>
+                    </section>
+                    <p id="dataQueryEmpty" class="data-query-empty" hidden>Add a query or import a SQL folder.</p>
+                    <div class="data-query-detail" id="dataQueryDetail">
+                        <div class="data-desk-grid">
+                            <label>Query name<input id="dataQueryName" data-query="name" autocomplete="off" maxlength="100"></label>
+                            <label>Output folder<input data-query="folder" placeholder="reports/daily" autocomplete="off"></label>
+                            <label>Report source<select data-query="source_kind" aria-label="Report source">
+                                <option value="query">SQL query</option><option value="object">Oracle object</option>
+                            </select></label>
+                        </div>
+                        <fieldset class="data-object-fields" data-object-only hidden>
+                            <legend>Oracle object</legend>
+                            <div class="data-desk-grid">
+                                <label>Owner<input data-query="object_owner" placeholder="TRREPS" autocomplete="off" spellcheck="false" maxlength="128"></label>
+                                <label>Object name<input data-query="object_name" placeholder="MONTHLY_REPORT" autocomplete="off" spellcheck="false" maxlength="128"></label>
+                            </div>
+                            <small>Export a table, view, materialized view, or local synonym as Excel. For a public synonym, enter PUBLIC as the owner.</small>
+                        </fieldset>
+                        <div class="data-desk-actions">
+                            <button class="tool-button" type="button" id="dataOpenQuery" data-sql-only>Open SQL from Drive</button>
+                            <button class="tool-button" type="button" id="dataSaveQuery" data-sql-only>Save SQL to Drive</button>
+                            <a id="dataQueryHistory" hidden>View query in Drive</a>
+                            <button class="tool-button" type="button" id="dataRemoveQuery">Remove query</button>
+                        </div>
+                        <div class="data-sql" data-sql-only>
+                            <label for="dataQuerySql">Oracle SQL</label>
+                            <textarea data-query="sql" id="dataQuerySql" data-line-numbers wrap="off" spellcheck="false" placeholder="SELECT … WHERE report_date = :p_repdt"></textarea>
+                        </div>
+                    </div>
+                    <aside id="dataQuerySettings" class="data-export-settings" aria-label="Export settings for selected query">
+                        <details open data-sql-only>
+                            <summary>Dates and binds</summary>
+                            <div class="data-desk-grid">
+                                <label>Date mode<select data-query="date_mode" aria-label="Date mode">
+                                    <option value="none">No automatic dates</option><option value="single">Single date</option>
+                                    <option value="daily">From / To dates</option><option value="range">Two date binds (one run)</option>
+                                </select></label>
+                                <label data-date-field="start"><span id="dataStartDateLabel">Start date</span><input data-query="start" type="date"></label>
+                                <label data-date-field="end"><span id="dataEndDateLabel">End date</span><input data-query="end" type="date"></label>
+                                <label data-date-field="layout">Report files<select data-query="layout" aria-label="Report files"><option value="combined">One consolidated file</option><option value="separate">One file per day</option><option value="sheets">One Excel sheet per day</option></select></label>
+                                <label data-date-field="from_bind">From-date bind<input data-query="from_bind" placeholder="p_from_date" autocomplete="off"></label>
+                                <label data-date-field="to_bind">To-date bind<input data-query="to_bind" placeholder="p_to_date" autocomplete="off"></label>
+                                <label data-date-field="report_date_column" hidden>Report date column
+                                    <select data-query="report_date_column" aria-label="Report date column" aria-describedby="dataReportDateHelp">
+                                        <option id="dataKeepQueryColumns" value="query">Keep query columns</option>
+                                        <option value="include">Include as first column</option>
+                                        <option value="hide">Hide report date</option>
+                                    </select>
+                                    <small id="dataReportDateHelp" hidden></small>
+                                </label>
+                                <label class="data-check" data-date-field="month_end"><input data-query="month_end" type="checkbox">Extend end date to month end</label>
+                            </div>
+                            <section class="data-bind-editor" aria-labelledby="dataBindsTitle">
+                                <h3 id="dataBindsTitle">Bind variables</h3>
+                                <p id="dataBindHint" hidden>Choose the bind that receives the report date.</p>
+                                <div class="data-desk-actions">
+                                    <button type="button" class="tool-button" id="dataFindBinds">Find binds in SQL</button>
+                                    <button type="button" class="tool-button" id="dataAddBind">Add bind</button>
+                                </div>
+                                <div class="data-bind-rows" id="dataBindRows"></div>
+                                <template id="dataBindRowTemplate">
+                                    <div class="data-bind-row">
+                                        <label>Bind name<input data-bind-name placeholder=":p_input" autocomplete="off" spellcheck="false"></label>
+                                        <label>Bind purpose<select aria-label="Bind purpose" data-bind-purpose><option value="fixed">Fixed value</option><option value="report_date">Report date</option></select></label>
+                                        <label data-bind-fixed>Bind type<select aria-label="Bind type" data-bind-type><option value="text">Text</option><option value="number">Number</option><option value="date">Date</option><option value="boolean">Boolean</option><option value="null">Null</option></select></label>
+                                        <label data-bind-value-label>Bind value<input data-bind-value><select aria-label="Bind value" data-bind-boolean><option value="true">True</option><option value="false">False</option></select></label>
+                                        <button type="button" class="tool-button" data-remove-bind>Remove bind</button>
+                                    </div>
+                                </template>
+                            </section>
+                        </details>
+                        <details>
+                            <summary>File options</summary>
+                            <div class="data-desk-grid">
+                                <label>Output format<select data-query="format" aria-label="Output format"><option value="xlsx">Excel</option><option value="csv">CSV</option><option value="txt">TXT</option><option value="json">JSON</option></select></label>
+                                <label class="data-check"><input data-query="headers" type="checkbox">Include headings</label>
+                                <label data-export-field="delimited">Delimiter<input data-query="delimiter" placeholder="Comma for CSV, tab for TXT" maxlength="2"></label>
+                                <label data-export-field="delimited">Enclosure<select data-query="enclosure" aria-label="Enclosure"><option value="minimal">When needed</option><option value="all">All fields</option><option value="none">No enclosing quotes</option></select></label>
+                                <label data-export-field="delimited">Custom extension<input data-query="extension" placeholder=".dat" maxlength="12"></label>
+                                <label data-export-field="excel">Excel generation<select data-query="excel_method" aria-label="Excel generation"><option value="auto">Local, then Oracle fallback</option><option value="local">Local workbook</option><option value="oracle">Configured Oracle function</option><option value="package">Oracle PKG_EXCEL</option></select></label>
+                                <label data-export-field="arguments">Oracle function arguments (JSON tokens)<textarea data-query="oracle_arguments" rows="2" spellcheck="false" placeholder='["$sql"]'></textarea></label>
+                                <label data-export-field="package" hidden>Sheet name<input data-query="sheet_name" maxlength="31" autocomplete="off" placeholder="Package default"></label>
+                                <label data-export-field="package" hidden>Date display format<input data-query="excel_date_format" maxlength="64" autocomplete="off"></label>
+                                <label data-export-field="package" hidden>Table style<input data-query="excel_table_style" maxlength="32" autocomplete="off" spellcheck="false"></label>
+                                <label class="data-check" data-export-field="package" hidden><input data-query="excel_auto_filter" type="checkbox">Auto filter</label>
+                            </div>
+                        </details>
+                    </aside>
+                </div>
+                <div id="dataFileTree" class="data-file-tree" hidden></div>
+                <footer class="data-desk-actions data-desk-pane-foot">
+                    <label for="dataExportName">Batch name</label>
+                    <input id="dataExportName" value="Reports" maxlength="100">
+                    <label class="data-check"><input type="checkbox" id="dataMakeZip" checked>Package as ZIP</label>
+                    <button type="button" class="tool-button" id="dataPlan">Preview file tree</button>
+                    <button type="button" class="button button-small" id="dataQueueExport">Queue export</button>
+                    <small id="dataReportConnectionNotice" hidden>Choose a reporting connection to queue exports.</small>
+                </footer>
+            </section>
+
+            <section class="data-desk-pane" data-desk-pane="import" aria-labelledby="dataImportTitle" hidden>
+                <div class="data-desk-pane-head">
+                    <div><h2 id="dataImportTitle">Import data</h2><p>Preview the file, then map its columns to an Oracle table.</p></div>
+                </div>
+                <div class="data-import-layout">
+                    <section class="data-import-card" aria-labelledby="dataInputTitle">
+                        <h3 id="dataInputTitle">Source file</h3>
+                        <label class="sr-only" for="dataImportFile">Upload data file</label>
+                        <input type="file" id="dataImportFile" accept=".xlsx,.xlsm,.xls,.csv,.tsv,.txt">
+                        <div class="data-desk-actions"><button type="button" class="tool-button" id="dataPickImport">Choose from Drive</button><span id="dataImportSource"></span></div>
+                        <div class="data-desk-grid">
+                            <label>Worksheet<select id="dataImportSheet" aria-label="Worksheet"><option value="">First worksheet</option></select></label>
+                            <label>Header row<input type="number" id="dataImportHeaderRow" value="1" min="1" step="1"></label>
+                            <label class="data-check"><input type="checkbox" id="dataImportHeaders" checked>File has headings</label>
+                            <label class="data-check"><input type="checkbox" id="dataImportSections">Combine numbered Excel tables</label>
+                            <label>Text delimiter<input id="dataImportDelimiter" placeholder="Auto detect" maxlength="2"></label>
+                            <label>Text encoding<select id="dataImportEncoding" aria-label="Text encoding"><option value="utf-8-sig">UTF-8</option><option value="cp1252">Windows-1252</option><option value="utf-16">UTF-16</option></select></label>
+                            <label class="data-check"><input type="checkbox" id="dataImportQuote" checked>Read enclosing quotes</label>
+                        </div>
+                        <button type="button" class="tool-button" id="dataPreview">Preview file</button>
+                    </section>
+                    <section class="data-import-card" aria-labelledby="dataTargetTitle">
+                        <h3 id="dataTargetTitle">Oracle target</h3>
+                        <label>Target table<input id="dataTargetTable" placeholder="SCHEMA.TABLE" autocomplete="off"></label>
+                        <button type="button" class="tool-button" id="dataInspectTable">Load target columns</button>
+                        <p id="dataMappingHelp">Preview a file and load target columns to map fields.</p>
+                        <div id="dataMapping" class="data-mapping"></div>
+                    </section>
+                </div>
+                <section class="data-preview" id="dataPreviewPanel" aria-label="Source preview" hidden>
+                    <h3 id="dataPreviewCount"></h3>
+                    <div class="data-preview-scroll"><table id="dataPreviewTable"></table></div>
+                </section>
+                <footer class="data-desk-actions data-desk-pane-foot">
+                    <button type="button" class="button button-small" id="dataQueueImport" disabled>Queue import</button>
+                </footer>
+            </section>
+
+            <section class="data-desk-pane" data-desk-pane="jobs" aria-labelledby="dataJobsTitle" hidden>
+                <div class="data-desk-pane-head"><h2 id="dataJobsTitle">Transfer jobs</h2>
+                    <button type="button" class="tool-button" id="dataRefreshJobs">Refresh</button></div>
+                <div id="dataJobs" class="data-job-list"></div>
+            </section>
+        </div>
+    </div>
+    <dialog id="dataJobDeleteDialog" class="data-job-dialog" aria-labelledby="dataJobDeleteTitle">
+        <form id="dataJobDeleteForm">
+            <h2 id="dataJobDeleteTitle">Delete transfer job?</h2>
+            <p id="dataJobDeleteName"></p>
+            <p>This removes the job history and its generated files from Data Desk.</p>
+            <div class="data-desk-actions">
+                <button class="tool-button" type="button" id="dataJobKeep" autofocus>Keep job</button>
+                <button class="tool-button data-job-delete" type="submit">Delete job</button>
+            </div>
+        </form>
+    </dialog>
+</section>
+{% include "drive_picker.html" %}
+<script src="{% static 'sql-line-numbers.js' %}?v=3" defer></script>
+<script src="{% static 'data-desk.js' %}?v=9" defer></script>
+{% endblock %}

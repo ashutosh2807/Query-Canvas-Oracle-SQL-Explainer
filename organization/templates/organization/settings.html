@@ -1,0 +1,40 @@
+{% extends "organization/settings_base.html" %}
+
+{% block settings_content %}
+<section class="settings-overview" aria-labelledby="workspace-settings-heading">
+    <h2 id="workspace-settings-heading">Workspace settings</h2>
+    <div class="settings-overview-grid">
+        <section class="org-access-card">
+            <h3>Account</h3>
+            <dl class="settings-facts">
+                <dt>Username</dt><dd>{{ user.get_username }}</dd>
+                <dt>Role</dt><dd>{% if user.is_superuser %}Super-admin{% elif manageable_sections %}Section administrator{% else %}Workspace member{% endif %}</dd>
+            </dl>
+        </section>
+        <section class="org-access-card">
+            <h3>Appearance</h3>
+            <div class="settings-theme-choices" role="group" aria-label="Workspace theme">
+                <button type="button" class="tool-button" data-theme-choice="forest"><span aria-hidden="true"></span> Forest</button>
+                <button type="button" class="tool-button" data-theme-choice="navy"><span aria-hidden="true"></span> Navy</button>
+                <button type="button" class="tool-button" data-theme-choice="dusty"><span aria-hidden="true"></span> Dusty Purple</button>
+                <button type="button" class="tool-button" data-theme-choice="dark"><span aria-hidden="true"></span> Midnight</button>
+            </div>
+            <p>Theme changes are saved in this browser.</p>
+        </section>
+        <section class="org-access-card">
+            <h3>Drive sharing</h3>
+            <p>Open a file or folder’s actions in Drive and choose <strong>Share</strong> to review access, grant permissions, or set an expiry.</p>
+            <a class="button button-outline button-small" href="{% url 'drive:index' %}">Open Drive <span aria-hidden="true">↗</span></a>
+        </section>
+        {% if user.is_superuser %}
+        <section class="org-access-card">
+            <h3>Accounts and groups</h3>
+            <p>Manage account records and group membership.</p>
+            <div class="settings-actions">
+                <a class="button button-outline button-small" href="{% url 'organization:accounts' %}">Manage users and groups</a>
+            </div>
+        </section>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}

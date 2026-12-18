@@ -1,0 +1,16 @@
+{% if oracle_profiles %}
+<div class="oracle-metadata-control" data-oracle-metadata{% if dialect and dialect != "oracle" %} hidden{% endif %}>
+    <div class="oracle-metadata-choice">
+        <label for="oracleMetadataProfile">Oracle metadata</label>
+        <select id="oracleMetadataProfile" name="oracle_metadata_profile" aria-describedby="oracleMetadataHelp"{% if dialect and dialect != "oracle" %} disabled{% endif %}>
+            <option value="">SQL only</option>
+            <optgroup label="Oracle connections">
+                {% for profile in oracle_profiles %}
+                    <option value="{{ profile }}"{% if oracle_metadata_profile == profile %} selected{% endif %}>{{ profile }}</option>
+                {% endfor %}
+            </optgroup>
+        </select>
+    </div>
+    <small id="oracleMetadataHelp">Look up referenced tables and columns.</small>
+</div>
+{% endif %}

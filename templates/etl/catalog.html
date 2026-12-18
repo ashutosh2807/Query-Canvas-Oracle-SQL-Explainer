@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Data lineage · QueryCanvas{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="{% static 'etl.css' %}?v=4">
+<section class="etl-shell">
+    <header class="etl-page-head">
+        <div>
+            <a class="etl-back" href="{% url 'flow_manager' %}">← Flow Manager</a>
+            <h1>Data lineage</h1>
+        </div>
+    </header>
+    <section class="etl-panel">
+        {% if catalog_can_browse %}
+        <nav class="etl-tabs" aria-label="Lineage views">
+            <a href="?mode=workflow"{% if catalog_mode == 'workflow' %} aria-current="page"{% endif %}>Published workflows</a>
+            <a href="?mode=database"{% if catalog_mode == 'database' %} aria-current="page"{% endif %}>Oracle database</a>
+            {% if show_procedure_workbench %}<a href="{% url 'procedure_workbench' %}?mode=map">Database map ↗</a>{% endif %}
+        </nav>
+        {% endif %}
+        {% if catalog_mode == 'database' %}
+        {% include "etl/catalog_database.html" %}
+        {% else %}
+        <form class="etl-section etl-inline" method="get">
+            <label for="etlCatalogTable">Oracle table</label>
+            <input id="etlCatalogTable" name="table" type="search" value="{{ search }}" placeholder="Schema or table name">
+            <button class="button button-small" type="submit">Search</button>
+        </form>
+        {% if uses %}
+        <div class="etl-table-scroll">
+            <table class="etl-table">
+                <thead><tr><th scope="col">Table</th><th scope="col">Workflow</th><th scope="col">Access</th></tr></thead>
+                <tbody>
+                {% for use in uses %}
+                <tr>
+                    <td>{{ use.table }}</td>
+                    <td><a href="{% url 'etl:designer' use.revision.flow_id %}">{{ use.revision.name }}</a> <small>v{{ use.revision.number }}</small></td>
+                    <td>{{ use.operation|capfirst }}</td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="etl-empty">No published workflow uses a table matching this search.</p>
+        {% endif %}
+        {% if uses.has_other_pages %}
+        <nav class="etl-section etl-inline" aria-label="Lineage result pages">
+            {% if uses.has_previous %}<a href="?table={{ search|urlencode }}&amp;page={{ uses.previous_page_number }}">Previous</a>{% endif %}
+            <span>Page {{ uses.number }} of {{ uses.paginator.num_pages }}</span>
+            {% if uses.has_next %}<a href="?table={{ search|urlencode }}&amp;page={{ uses.next_page_number }}">Next</a>{% endif %}
+        </nav>
+        {% endif %}
+        {% endif %}
+    </section>
+</section>
+{% endblock %}

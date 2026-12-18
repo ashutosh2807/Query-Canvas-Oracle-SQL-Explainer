@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+
+{% block title %}BI Reports · QueryCanvas{% endblock %}
+
+{% block content %}
+<section class="phase-preview" aria-labelledby="phase-title">
+    <div class="phase-preview-hero">
+        <div class="phase-preview-intro">
+            <p class="phase-status">Phase 3 · Upcoming</p>
+            <h1 id="phase-title">BI Reports</h1>
+            <p>Build dashboards and detailed reports from logical-flow outputs. Explore the underlying rows in a spreadsheet-like view, highlight exceptions, and export results.</p>
+            <div class="phase-preview-links">
+                <a class="button" href="/dashboard">Open the SQL workbench <span aria-hidden="true">↗</span></a>
+                <a class="quiet-link" href="/workflow">Phase 2 · Workflow Manager <span aria-hidden="true">→</span></a>
+            </div>
+        </div>
+        <figure class="phase-example">
+            <figcaption id="report-example-caption">
+                <span class="phase-example-label">Example report</span>
+                <strong>Daily sales by region</strong>
+            </figcaption>
+            <table class="phase-report" aria-labelledby="report-example-caption">
+                <thead>
+                    <tr><th scope="col">Region</th><th scope="col">Orders</th><th scope="col">Sales</th><th scope="col">vs. Target</th></tr>
+                </thead>
+                <tbody>
+                    <tr><th scope="row">North</th><td>124</td><td>18,420</td><td>+8%</td></tr>
+                    <tr><th scope="row">West</th><td>97</td><td>12,760</td><td class="phase-report-below">−6%</td></tr>
+                    <tr><th scope="row">South</th><td>108</td><td>15,190</td><td>+3%</td></tr>
+                </tbody>
+            </table>
+            <p class="phase-report-note">Conditional formatting highlights sales below target.</p>
+        </figure>
+    </div>
+    <ul class="phase-capabilities" role="list" aria-label="Planned BI Reports features">
+        <li><h2>Build dashboards</h2><p>Connect summaries and detailed reports to named outputs from logical flows.</p></li>
+        <li><h2>Explore the details</h2><p>Filter and sort rows in interactive spreadsheet-like views. Apply conditional formatting to flag values that need attention.</p></li>
+        <li><h2>Export results</h2><p>Export report data for sharing or further analysis.</p></li>
+    </ul>
+</section>
+{% endblock %}

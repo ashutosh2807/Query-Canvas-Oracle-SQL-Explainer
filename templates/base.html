@@ -1,0 +1,85 @@
+{% load static l10n %}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#edf1ed">
+    <title>{% block title %}QueryCanvas · SQL Workbench{% endblock %}</title>
+    <link rel="stylesheet" href="{% static 'style.css' %}?v=45">
+    <link rel="stylesheet" href="{% static 'phase-previews.css' %}?v=2">
+    <link rel="stylesheet" href="{% static 'workspace-shell.css' %}?v=1">
+    <link rel="stylesheet" href="{% static 'workspace-progress.css' %}?v=1">
+    <script src="{% static 'theme.js' %}?v=11" defer></script>
+    <script src="{% static 'workspace-progress.js' %}?v=2" defer></script>
+    {% if user.is_authenticated %}
+    <script src="{% static 'session-activity.js' %}" defer
+        data-activity-url="{% url 'session_activity' %}" data-session-age="{{ request.session.get_expiry_age|unlocalize }}"></script>
+    {% endif %}
+    {% block page_styles %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+<a class="workspace-skip" href="#workspace-content">Skip to content</a>
+<header class="site-header">
+    <a class="brand workspace-brand" href="{% url 'home' %}" aria-label="QueryCanvas home">
+        <span class="workspace-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>Query<span class="brand-light">Canvas</span></span>
+    </a>
+    <nav class="site-nav" aria-label="Main navigation">
+        <div class="workspace-primary-nav">
+            <a class="workspace-nav-link" href="{% url 'dashboard' %}"{% if request.resolver_match.url_name == 'dashboard' or request.resolver_match.url_name == 'analyze_sql' %} aria-current="page"{% endif %}>Workbench</a>
+            <a class="workspace-nav-link" href="{% url 'manual_diagram' %}"{% if request.resolver_match.url_name == 'manual_diagram' %} aria-current="page"{% endif %}>Designer</a>
+            {% if user.is_authenticated %}
+                <a class="workspace-nav-link" href="{% url 'drive:index' %}"{% if request.resolver_match.namespace == 'drive' %} aria-current="page"{% endif %}>Drive</a>
+                <a class="workspace-nav-link" href="{% url 'organization:settings' %}"{% if settings_tab %} aria-current="page"{% endif %}>Settings</a>
+            {% endif %}
+            {% if show_procedure_workbench or "flow" in visible_sections or "bi" in visible_sections %}
+            <details class="upcoming-nav">
+                <summary class="workspace-nav-link"{% if section == 'flow' or section == 'bi' or request.resolver_match.url_name == 'procedure_workbench' or request.resolver_match.namespace == 'data_desk' %} aria-current="page"{% endif %}>Applications</summary>
+                <ul>
+                    {% if show_procedure_workbench %}<li><a href="{% url 'procedure_workbench' %}"{% if request.resolver_match.url_name == 'procedure_workbench' %} aria-current="page"{% endif %}><span class="application-icon" aria-hidden="true">⌘</span> Procedure Workbench</a></li>{% endif %}
+                    {% if "flow" in manageable_sections %}<li><a href="{% url 'data_desk:index' %}"{% if request.resolver_match.namespace == 'data_desk' %} aria-current="page"{% endif %}><span class="application-icon" aria-hidden="true">⇅</span> Data Desk</a></li>{% endif %}
+                    {% if "flow" in visible_sections %}<li><a href="{% url 'flow_manager' %}"{% if section == 'flow' %} aria-current="page"{% endif %}><span class="application-icon" aria-hidden="true">⇥</span> Flow Manager</a></li>{% endif %}
+                    {% if "bi" in visible_sections %}<li><a href="{% url 'business_intelligence' %}"{% if section == 'bi' %} aria-current="page"{% endif %}><span class="application-icon" aria-hidden="true">▥</span> Business Intelligence</a></li>{% endif %}
+                </ul>
+            </details>
+            {% endif %}
+        </div>
+        <div class="workspace-nav-utilities">
+            <div class="theme-switcher" id="themeSwitcher">
+                <button type="button" class="theme-toggle" id="themeToggle" aria-label="Choose a color theme" aria-expanded="false" aria-controls="themeOptions">◐ Theme</button>
+                <div class="theme-options" id="themeOptions" role="group" aria-label="Color themes">
+                    <button type="button" class="theme-choice" data-theme-choice="forest" aria-label="Forest theme"><span class="theme-swatch"><i></i><i></i><i></i></span><span class="theme-choice-name">Forest</span></button>
+                    <button type="button" class="theme-choice" data-theme-choice="navy" aria-label="Navy theme"><span class="theme-swatch"><i></i><i></i><i></i></span><span class="theme-choice-name">Navy</span></button>
+                    <button type="button" class="theme-choice" data-theme-choice="dusty" aria-label="Dusty Purple theme"><span class="theme-swatch"><i></i><i></i><i></i></span><span class="theme-choice-name">Dusty Purple</span></button>
+                    <button type="button" class="theme-choice" data-theme-choice="dark" aria-label="Dark theme"><span class="theme-swatch"><i></i><i></i><i></i></span><span class="theme-choice-name">Midnight</span></button>
+                </div>
+            </div>
+            {% if user.is_authenticated %}
+                <details class="workspace-account">
+                    <summary class="workspace-avatar"><span aria-hidden="true">{{ user.get_username|slice:":1"|upper }}</span><span class="sr-only">Account menu</span></summary>
+                    <div class="workspace-account-menu">
+                        <strong>{{ user.get_username }}</strong>
+                        {% if user.is_superuser and user.is_staff %}<a href="{% url 'admin:index' %}">Admin</a>{% endif %}
+                        <form class="nav-logout" method="post" action="{% url 'logout' %}">
+                            {% csrf_token %}
+                            <button class="nav-login" type="submit">Sign out</button>
+                        </form>
+                    </div>
+                </details>
+            {% else %}
+                <a class="workspace-sign-in" href="{% url 'login' %}">Sign in</a>
+            {% endif %}
+        </div>
+    </nav>
+</header>
+
+{% if messages %}
+<div class="message-stack">
+    {% for message in messages %}<div class="alert {{ message.tags }}">{{ message }}</div>{% endfor %}
+</div>
+{% endif %}
+
+<main id="workspace-content" tabindex="-1">{% block content %}{% endblock %}</main>
+</body>
+</html>

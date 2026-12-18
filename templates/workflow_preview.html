@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+
+{% block title %}Workflow Manager / Sulog · QueryCanvas{% endblock %}
+
+{% block content %}
+<section class="phase-preview" aria-labelledby="phase-title">
+    <div class="phase-preview-hero">
+        <div class="phase-preview-intro">
+            <p class="phase-status">Phase 2</p>
+            <h1 id="phase-title">Workflow Manager <span>/ Sulog</span></h1>
+            <p>Design scheduled SQL jobs in a graph editor. Build reusable logical flows with inputs such as a report date, then track the results in run logs.</p>
+            <div class="phase-preview-links">
+                {% if user.is_authenticated %}
+                <a class="button" href="{% url 'manual_diagram' %}">Open the diagram canvas <span aria-hidden="true">↗</span></a>
+                {% else %}
+                <a class="button" href="{% url 'flow_manager' %}">Sign in to Flow Manager <span aria-hidden="true">↗</span></a>
+                {% endif %}
+                <a class="quiet-link" href="/bi-reports">Phase 3 · BI Reports <span aria-hidden="true">→</span></a>
+            </div>
+        </div>
+        <figure class="phase-example">
+            <figcaption>
+                <span class="phase-example-label">Example workflow</span>
+                <strong>Daily sales refresh</strong>
+            </figcaption>
+            <ol class="phase-flow" role="list">
+                <li><span>Schedule</span><strong>Start the daily job</strong></li>
+                <li><span>Condition</span><strong>Check <code>:p_repdt</code></strong></li>
+                <li><span>Insert</span><strong>Load sales for that date</strong></li>
+                <li><span>Commit</span><strong>Save the report output</strong></li>
+            </ol>
+        </figure>
+    </div>
+    <ul class="phase-capabilities" role="list" aria-label="Workflow Manager features">
+        <li><h2>Build a logical flow</h2><p>Link insert, update, delete, commit, and condition blocks. Define parameters such as <code>:p_repdt</code> once and pass them to the relevant steps.</p></li>
+        <li><h2>Reuse and review</h2><p>Reuse logical flows across jobs and compare versions to see which blocks and settings changed.</p></li>
+        <li><h2>Schedule and monitor</h2><p>Schedule jobs and use run logs to see when each run started, which steps finished, and where a failure occurred.</p></li>
+    </ul>
+</section>
+{% endblock %}

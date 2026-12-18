@@ -1,0 +1,198 @@
+[
+    {
+        "c": "sqlglot.expressions.query.Select"
+    },
+    {
+        "i": 0,
+        "k": "expressions",
+        "a": true,
+        "c": "sqlglot.expressions.core.Column"
+    },
+    {
+        "i": 1,
+        "k": "this",
+        "c": "sqlglot.expressions.core.Identifier",
+        "m": {
+            "line": 2,
+            "col": 15,
+            "start": 10,
+            "end": 15
+        }
+    },
+    {
+        "i": 2,
+        "k": "this",
+        "v": "amount"
+    },
+    {
+        "i": 2,
+        "k": "quoted",
+        "v": false
+    },
+    {
+        "i": 1,
+        "k": "table",
+        "c": "sqlglot.expressions.core.Identifier",
+        "m": {
+            "line": 2,
+            "col": 8,
+            "start": 8,
+            "end": 8
+        }
+    },
+    {
+        "i": 5,
+        "k": "this",
+        "v": "t"
+    },
+    {
+        "i": 5,
+        "k": "quoted",
+        "v": false
+    },
+    {
+        "i": 1,
+        "k": "join_mark",
+        "v": false
+    },
+    {
+        "i": 0,
+        "k": "from_",
+        "c": "sqlglot.expressions.query.From"
+    },
+    {
+        "i": 9,
+        "k": "this",
+        "c": "sqlglot.expressions.query.Table"
+    },
+    {
+        "i": 10,
+        "k": "this",
+        "c": "sqlglot.expressions.core.Identifier",
+        "m": {
+            "line": 3,
+            "col": 11,
+            "start": 22,
+            "end": 27
+        }
+    },
+    {
+        "i": 11,
+        "k": "this",
+        "v": "trades"
+    },
+    {
+        "i": 11,
+        "k": "quoted",
+        "v": false
+    },
+    {
+        "i": 10,
+        "k": "alias",
+        "c": "sqlglot.expressions.query.TableAlias"
+    },
+    {
+        "i": 14,
+        "k": "this",
+        "c": "sqlglot.expressions.core.Identifier",
+        "m": {
+            "line": 3,
+            "col": 13,
+            "start": 29,
+            "end": 29
+        }
+    },
+    {
+        "i": 15,
+        "k": "this",
+        "v": "t"
+    },
+    {
+        "i": 15,
+        "k": "quoted",
+        "v": false
+    },
+    {
+        "i": 0,
+        "k": "where",
+        "c": "sqlglot.expressions.query.Where"
+    },
+    {
+        "i": 18,
+        "k": "this",
+        "c": "sqlglot.expressions.core.EQ"
+    },
+    {
+        "i": 19,
+        "k": "this",
+        "c": "sqlglot.expressions.core.Column"
+    },
+    {
+        "i": 20,
+        "k": "this",
+        "c": "sqlglot.expressions.core.Identifier",
+        "m": {
+            "line": 4,
+            "col": 14,
+            "start": 39,
+            "end": 44
+        }
+    },
+    {
+        "i": 21,
+        "k": "this",
+        "v": "status"
+    },
+    {
+        "i": 21,
+        "k": "quoted",
+        "v": false
+    },
+    {
+        "i": 20,
+        "k": "table",
+        "c": "sqlglot.expressions.core.Identifier",
+        "m": {
+            "line": 4,
+            "col": 7,
+            "start": 37,
+            "end": 37
+        }
+    },
+    {
+        "i": 24,
+        "k": "this",
+        "v": "t"
+    },
+    {
+        "i": 24,
+        "k": "quoted",
+        "v": false
+    },
+    {
+        "i": 20,
+        "k": "join_mark",
+        "v": false
+    },
+    {
+        "i": 19,
+        "k": "expression",
+        "c": "sqlglot.expressions.core.Literal",
+        "m": {
+            "line": 4,
+            "col": 20,
+            "start": 48,
+            "end": 50
+        }
+    },
+    {
+        "i": 28,
+        "k": "this",
+        "v": "A"
+    },
+    {
+        "i": 28,
+        "k": "is_string",
+        "v": true
+    }
+]

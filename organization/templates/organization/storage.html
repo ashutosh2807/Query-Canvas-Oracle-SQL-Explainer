@@ -1,0 +1,54 @@
+{% extends "organization/settings_base.html" %}
+{% load workspace_sizes %}
+
+{% block settings_content %}
+<section class="settings-storage" aria-label="Storage settings">
+    <section class="org-access-card settings-usage" aria-labelledby="own-storage-heading">
+        <div>
+            <h2 id="own-storage-heading">Your storage</h2>
+            <p><strong>{{ own_quota.used|storage_size }}</strong> used of {{ own_quota.limit|storage_size }}</p>
+            <progress value="{{ own_usage_meter }}" max="{{ own_quota.limit|default:1 }}" aria-label="Your storage usage"></progress>
+        </div>
+        <a class="button button-outline button-small" href="{% url 'drive:index' %}">Open Drive <span aria-hidden="true">↗</span></a>
+    </section>
+    {% if may_manage_quotas %}
+    <section class="org-access-card org-access-records" aria-labelledby="manage-storage-heading">
+        <header>
+            <h2 id="manage-storage-heading">Manage account quotas</h2>
+            <form method="get" role="search" class="org-filter" aria-label="Find accounts">
+                <label for="quota-search">Username</label>
+                <input type="search" id="quota-search" name="q" value="{{ account_query }}" placeholder="Search accounts" maxlength="150">
+                <button type="submit" class="tool-button">Search</button>
+                {% if account_query %}<a class="quiet-link" href="{% url 'organization:storage' %}">Clear</a>{% endif %}
+            </form>
+        </header>
+        {% if accounts %}
+        <div class="org-table-scroll" tabindex="0">
+            <table>
+                <thead><tr><th scope="col">Account</th><th scope="col">Used</th><th scope="col">Storage limit</th><th scope="col">Action</th></tr></thead>
+                <tbody>
+                    {% for account in accounts %}
+                    <tr>
+                        <td><strong>{{ account.owner.get_username }}</strong>{% if not account.owner.is_active %}<small>Inactive</small>{% endif %}</td>
+                        <td>{{ account.used|storage_size }}</td>
+                        <td>{{ account.limit|storage_size }}{% if not account.custom_limit %}<small>Default</small>{% endif %}</td>
+                        <td><a class="tool-button" href="{% url 'organization:quota' account.owner.pk %}" aria-label="Edit storage limit for {{ account.owner.get_username }}">Edit limit</a></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if account_page.has_other_pages %}
+        <nav class="org-pagination" aria-label="Account pages">
+            {% if account_page.has_previous %}<a href="?q={{ account_query|urlencode }}&amp;page={{ account_page.previous_page_number }}">Previous</a>{% endif %}
+            <span>Page {{ account_page.number }} of {{ account_page.paginator.num_pages }}</span>
+            {% if account_page.has_next %}<a href="?q={{ account_query|urlencode }}&amp;page={{ account_page.next_page_number }}">Next</a>{% endif %}
+        </nav>
+        {% endif %}
+        {% else %}
+        <p class="org-empty">No accounts match your search.</p>
+        {% endif %}
+    </section>
+    {% endif %}
+</section>
+{% endblock %}

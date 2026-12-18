@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Workflow run · QueryCanvas{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="{% static 'etl.css' %}?v=1">
+<script src="{% static 'etl.js' %}?v=2" defer></script>
+{{ run_data|json_script:"etlRunData" }}
+<section class="etl-shell" data-etl="run" data-base="{% url 'flow_manager' %}" data-diagram="{% url 'manual_diagram' %}" data-csrf="{{ csrf_token }}">
+    <header class="etl-page-head">
+        <div>
+            <a class="etl-back" href="{% url 'flow_manager' %}?date={{ run.report_date|date:'Y-m-d' }}">← Run timeline</a>
+            <h1>{{ run.revision.name }}</h1>
+            <p>Report date {{ run.report_date|date:'d-M-Y' }} · Workflow version {{ run.revision.number }}</p>
+        </div>
+        <div class="etl-inline etl-actions">
+            <a class="button button-outline" href="{% url 'etl:designer' run.flow.id %}">Open designer</a>
+            {% if can_manage %}<button type="button" class="button button-outline" id="etlCancelRun"{% if run.parent_id %} data-unavailable="true"{% endif %} hidden>Cancel run</button>{% endif %}
+        </div>
+    </header>
+    <p class="etl-feedback" id="etlRunFeedback" role="status" hidden></p>
+    <div class="etl-run-layout">
+        <section class="etl-panel">
+            <div class="etl-panel-head"><h2>Execution</h2><div id="etlRunStatus" aria-live="polite"></div></div>
+            <div id="etlRunGraph" class="etl-canvas"></div>
+        </section>
+        <aside class="etl-panel">
+            <div class="etl-panel-head"><h2>Run details</h2></div>
+            <div class="etl-section" id="etlRunSummary"></div>
+            {% if prior_run_count %}
+            <div class="etl-section">
+                <strong>Historical runtime</strong>
+                <p>{{ median_runtime_ms }} ms median across {{ prior_run_count }} preceding successful run{{ prior_run_count|pluralize }} of this version.</p>
+            </div>
+            {% endif %}
+        </aside>
+    </div>
+</section>
+{% endblock %}

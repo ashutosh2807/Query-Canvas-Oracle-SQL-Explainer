@@ -1,0 +1,67 @@
+.org-access {
+    width: min(76rem, calc(100% - 2.5rem));
+    margin: 2.75rem auto;
+    color: var(--ink);
+}
+.org-access-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1.35rem;
+}
+.org-access-heading h2 { margin: 0; font-size: clamp(1.25rem, 2.2vw, 1.6rem); }
+.org-access-heading p, .org-empty { color: var(--muted, #737784); }
+.org-access-grid {
+    display: grid;
+    grid-template-columns: minmax(15rem, 19rem) minmax(0, 1fr);
+    gap: 1rem;
+    align-items: start;
+}
+.org-access-card {
+    background: var(--surface, var(--white));
+    border: 1px solid var(--line);
+    border-radius: 1rem;
+    min-width: 0;
+    padding: 1.15rem;
+}
+.org-access-card :is(h2, h3) { margin: 0 0 .9rem; font-size: 1.08rem; }
+.org-assignment-form { display: grid; gap: .8rem; }
+.org-field { display: grid; gap: .35rem; }
+.org-field label, .org-filter label { font-size: .8rem; font-weight: 650; }
+.org-field input, .org-field select, .org-filter :is(input, select) {
+    color: var(--ink);
+    background: var(--surface-soft, var(--paper));
+    border: 1px solid var(--line);
+    border-radius: .45rem;
+    min-height: 2.25rem;
+    padding: .3rem .5rem;
+    font: inherit;
+    min-width: 0;
+}
+.org-field small, .org-access table small { color: var(--muted, #737784); font-size: .75rem; }
+.org-field .errorlist, .org-assignment-form > .errorlist { color: var(--danger, #b54048); margin: 0; padding-left: 1rem; font-size: .8rem; }
+.org-access-records header { display: flex; align-items: center; justify-content: space-between; gap: .7rem; margin-bottom: .65rem; }
+.org-access-records header :is(h2, h3) { margin: 0; }
+.org-filter, .org-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.org-table-scroll { overflow: auto; }
+.org-access table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+.org-access th, .org-access td { text-align: left; padding: .65rem .45rem; border-bottom: 1px solid var(--line); }
+.org-access th { color: var(--muted, #737784); font-size: .76rem; white-space: nowrap; }
+.org-access table small { display: block; margin-top: .2rem; }
+.org-grant-status {
+    font-size: .73rem;
+    font-weight: 650;
+    padding: .2rem .4rem;
+    border-radius: .4rem;
+    background: var(--surface-soft, var(--paper));
+    white-space: nowrap;
+}
+.org-grant-status[data-state="active"] { color: var(--good, #25826f); }
+.org-revoke { color: var(--danger, #b54048); }
+.org-pagination { justify-content: center; margin-top: 1rem; font-size: .8rem; }
+@media (max-width: 760px) {
+    .org-access { width: calc(100% - 1.25rem); margin: 1.5rem auto; }
+    .org-access-grid { grid-template-columns: minmax(0, 1fr); }
+    .org-access-heading, .org-access-records header { flex-wrap: wrap; }
+}

@@ -1,0 +1,130 @@
+﻿{
+    "Version":  1,
+    "Root":  "C:\\Users\\ashur\\OneDrive\\Desktop\\mini_django",
+    "Files":  [
+                  {
+                      "Original":  "sqlglot_example\\.venv\\Scripts\\pip.exe",
+                      "Renamed":  "sqlglot_example\\.venv\\Scripts\\programs_00001.zip"
+                  },
+                  {
+                      "Original":  "sqlglot_example\\.venv\\Scripts\\pip3.12.exe",
+                      "Renamed":  "sqlglot_example\\.venv\\Scripts\\programs_00002.zip"
+                  },
+                  {
+                      "Original":  "sqlglot_example\\.venv\\Scripts\\pip3.exe",
+                      "Renamed":  "sqlglot_example\\.venv\\Scripts\\programs_00003.zip"
+                  },
+                  {
+                      "Original":  "sqlglot_example\\.venv\\Scripts\\python.exe",
+                      "Renamed":  "sqlglot_example\\.venv\\Scripts\\programs_00004.zip"
+                  },
+                  {
+                      "Original":  "sqlglot_example\\.venv\\Scripts\\pythonw.exe",
+                      "Renamed":  "sqlglot_example\\.venv\\Scripts\\programs_00005.zip"
+                  },
+                  {
+                      "Original":  "venv\\Lib\\site-packages\\pip\\_vendor\\distlib\\t32.exe",
+                      "Renamed":  "venv\\Lib\\site-packages\\pip\\_vendor\\distlib\\programs_00006.zip"
+                  },
+                  {
+                      "Original":  "venv\\Lib\\site-packages\\pip\\_vendor\\distlib\\t64.exe",
+                      "Renamed":  "venv\\Lib\\site-packages\\pip\\_vendor\\distlib\\programs_00007.zip"
+                  },
+                  {
+                      "Original":  "venv\\Lib\\site-packages\\pip\\_vendor\\distlib\\t64-arm.exe",
+                      "Renamed":  "venv\\Lib\\site-packages\\pip\\_vendor\\distlib\\programs_00008.zip"
+                  },
+                  {
+                      "Original":  "venv\\Lib\\site-packages\\pip\\_vendor\\distlib\\w32.exe",
+                      "Renamed":  "venv\\Lib\\site-packages\\pip\\_vendor\\distlib\\programs_00009.zip"
+                  },
+                  {
+                      "Original":  "venv\\Lib\\site-packages\\pip\\_vendor\\distlib\\w64.exe",
+                      "Renamed":  "venv\\Lib\\site-packages\\pip\\_vendor\\distlib\\programs_00010.zip"
+                  },
+                  {
+                      "Original":  "venv\\Lib\\site-packages\\pip\\_vendor\\distlib\\w64-arm.exe",
+                      "Renamed":  "venv\\Lib\\site-packages\\pip\\_vendor\\distlib\\programs_00011.zip"
+                  },
+                  {
+                      "Original":  "venv\\Lib\\site-packages\\setuptools\\cli.exe",
+                      "Renamed":  "venv\\Lib\\site-packages\\setuptools\\programs_00012.zip"
+                  },
+                  {
+                      "Original":  "venv\\Lib\\site-packages\\setuptools\\cli-32.exe",
+                      "Renamed":  "venv\\Lib\\site-packages\\setuptools\\programs_00013.zip"
+                  },
+                  {
+                      "Original":  "venv\\Lib\\site-packages\\setuptools\\cli-64.exe",
+                      "Renamed":  "venv\\Lib\\site-packages\\setuptools\\programs_00014.zip"
+                  },
+                  {
+                      "Original":  "venv\\Lib\\site-packages\\setuptools\\cli-arm64.exe",
+                      "Renamed":  "venv\\Lib\\site-packages\\setuptools\\programs_00015.zip"
+                  },
+                  {
+                      "Original":  "venv\\Lib\\site-packages\\setuptools\\gui.exe",
+                      "Renamed":  "venv\\Lib\\site-packages\\setuptools\\programs_00016.zip"
+                  },
+                  {
+                      "Original":  "venv\\Lib\\site-packages\\setuptools\\gui-32.exe",
+                      "Renamed":  "venv\\Lib\\site-packages\\setuptools\\programs_00017.zip"
+                  },
+                  {
+                      "Original":  "venv\\Lib\\site-packages\\setuptools\\gui-64.exe",
+                      "Renamed":  "venv\\Lib\\site-packages\\setuptools\\programs_00018.zip"
+                  },
+                  {
+                      "Original":  "venv\\Lib\\site-packages\\setuptools\\gui-arm64.exe",
+                      "Renamed":  "venv\\Lib\\site-packages\\setuptools\\programs_00019.zip"
+                  },
+                  {
+                      "Original":  "venv\\Scripts\\cffi-gen-src.exe",
+                      "Renamed":  "venv\\Scripts\\programs_00020.zip"
+                  },
+                  {
+                      "Original":  "venv\\Scripts\\django-admin.exe",
+                      "Renamed":  "venv\\Scripts\\programs_00021.zip"
+                  },
+                  {
+                      "Original":  "venv\\Scripts\\dotenv.exe",
+                      "Renamed":  "venv\\Scripts\\programs_00022.zip"
+                  },
+                  {
+                      "Original":  "venv\\Scripts\\pip.exe",
+                      "Renamed":  "venv\\Scripts\\programs_00023.zip"
+                  },
+                  {
+                      "Original":  "venv\\Scripts\\pip3.12.exe",
+                      "Renamed":  "venv\\Scripts\\programs_00024.zip"
+                  },
+                  {
+                      "Original":  "venv\\Scripts\\pip3.exe",
+                      "Renamed":  "venv\\Scripts\\programs_00025.zip"
+                  },
+                  {
+                      "Original":  "venv\\Scripts\\pygrun.exe",
+                      "Renamed":  "venv\\Scripts\\programs_00026.zip"
+                  },
+                  {
+                      "Original":  "venv\\Scripts\\pypdfium2.exe",
+                      "Renamed":  "venv\\Scripts\\programs_00027.zip"
+                  },
+                  {
+                      "Original":  "venv\\Scripts\\python.exe",
+                      "Renamed":  "venv\\Scripts\\programs_00028.zip"
+                  },
+                  {
+                      "Original":  "venv\\Scripts\\pythonw.exe",
+                      "Renamed":  "venv\\Scripts\\programs_00029.zip"
+                  },
+                  {
+                      "Original":  "venv\\Scripts\\sqlformat.exe",
+                      "Renamed":  "venv\\Scripts\\programs_00030.zip"
+                  },
+                  {
+                      "Original":  "venv\\Scripts\\wheel.exe",
+                      "Renamed":  "venv\\Scripts\\programs_00031.zip"
+                  }
+              ]
+}

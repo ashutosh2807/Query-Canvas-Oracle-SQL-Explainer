@@ -1,0 +1,70 @@
+.drive-quota-controls {
+    --quota-thumb: var(--button-bg, #417690);
+    box-sizing: border-box;
+    width: min(100%, 35rem);
+    padding: .9rem 1rem;
+    margin: 0 0 .85rem;
+    border: 1px solid var(--border-color, #ddd);
+    border-radius: 8px;
+    background: var(--darkened-bg, #f8f8f8);
+}
+
+.drive-quota-controls label {
+    display: block;
+    float: none;
+    width: auto;
+    padding: 0;
+}
+
+.drive-quota-slider {
+    margin: .6rem .55rem .6rem;
+}
+
+.drive-quota-slider input {
+    display: block;
+    width: 100%;
+    margin: 0;
+    accent-color: var(--quota-thumb);
+    cursor: pointer;
+}
+
+.drive-quota-ticks {
+    display: flex;
+    justify-content: space-between;
+    margin: 2px 8px 0;
+    font-size: .75rem;
+    color: var(--body-quiet-color, #555);
+}
+
+.drive-quota-ticks span {
+    position: relative;
+    width: 1px;
+    display: flex;
+    justify-content: center;
+    padding-top: 7px;
+}
+
+.drive-quota-ticks span::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    height: 5px;
+    border-left: 1px solid currentColor;
+}
+
+.drive-quota-controls output {
+    display: block;
+    margin: .7rem 0;
+    font-weight: 600;
+}
+
+.drive-quota-custom {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+}
+
+.drive-quota-custom input {
+    width: 7.5em;
+}

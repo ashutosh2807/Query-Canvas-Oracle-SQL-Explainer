@@ -1,0 +1,27 @@
+{% extends "organization/settings_base.html" %}
+{% load static workspace_sizes %}
+
+{% block settings_content %}
+<link rel="stylesheet" href="{% static 'drive-quota-admin.css' %}">
+<section class="org-access-card settings-quota" aria-labelledby="quota-heading">
+    <a class="back-link" href="{% url 'organization:storage' %}">← Storage</a>
+    <h2 id="quota-heading">Storage limit for {{ quota_owner.get_username }}</h2>
+    <p>{{ quota_usage.used|storage_size }} used of {{ quota_usage.limit|storage_size }}</p>
+    <form method="post" class="org-assignment-form">
+        {% csrf_token %}
+        {{ quota_form.non_field_errors }}
+        <div data-quota-controls></div>
+        <div class="org-field settings-exact-limit">
+            {{ quota_form.limit_bytes.label_tag }}
+            {{ quota_form.limit_bytes }}
+            {{ quota_form.limit_bytes.errors }}
+            <small id="id_limit_bytes_helptext">{{ quota_form.limit_bytes.help_text }}</small>
+        </div>
+        <div class="settings-actions">
+            <button type="submit" class="button">Save storage limit</button>
+            <a class="button button-outline" href="{% url 'organization:storage' %}">Cancel</a>
+        </div>
+    </form>
+</section>
+<script src="{% static 'drive-quota-admin.js' %}?v=2" defer></script>
+{% endblock %}

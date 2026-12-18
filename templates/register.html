@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}Create account · QueryCanvas{% endblock %}
+
+{% block content %}
+<section class="auth-shell">
+    <h1>Create your account</h1>
+    <p>Save SQL files and diagrams to your workspace Drive.</p>
+    <form method="POST" action="/register">
+        <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+        {{ form.non_field_errors }}
+        <label for="username">Username</label>
+        {{ form.username }}
+        {{ form.username.errors }}
+        <label for="password">Password</label>
+        {{ form.password }}
+        {{ form.password.errors }}
+        <button class="button" type="submit">Create account <span>→</span></button>
+    </form>
+    <p class="auth-alt">Already registered? <a href="/login">Sign in</a></p>
+</section>
+{% endblock %}

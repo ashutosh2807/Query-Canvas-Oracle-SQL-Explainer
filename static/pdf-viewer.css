@@ -1,0 +1,271 @@
+.drive-dialog:has(.drive-pdf-reader) {
+    width: min(1120px, calc(100% - 28px));
+    height: min(910px, calc(100dvh - 28px));
+    max-height: none;
+    overflow: hidden;
+}
+
+.drive-dialog:has(.drive-pdf-reader) > form {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+}
+
+.drive-dialog:has(.drive-pdf-reader) .drive-dialog-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    padding: 0;
+    overflow: auto;
+}
+
+.drive-dialog-body:has(.drive-pdf-reader) > p {
+    margin: 0;
+    padding: 8px 17px 4px;
+    font-size: 12px;
+}
+
+.drive-dialog-body:has(.drive-pdf-reader) > .drive-dialog-links {
+    margin: 0;
+    padding: 4px 17px 9px;
+}
+
+.drive-dialog-body:has(.drive-pdf-reader) > .drive-preview-note:empty,
+.drive-pdf-copy-result:empty {
+    display: none;
+}
+
+.drive-dialog-body:has(.drive-pdf-reader) > .drive-preview-note,
+.drive-pdf-copy-result {
+    padding: 7px 17px;
+}
+
+.drive-dialog:has(.drive-pdf-reader) .drive-dialog-foot {
+    padding-block: 6px;
+}
+
+.drive-pdf-reader {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.drive-pdf-reader-toolbar {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    padding: 8px 14px;
+    border-block: 1px solid var(--drive-line);
+    background: var(--drive-wash);
+}
+
+.drive-pdf-navigation,
+.drive-pdf-search,
+.drive-pdf-search-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.drive-pdf-reader-toolbar .button {
+    min-height: 34px;
+    padding-inline: 10px;
+    background: var(--drive-surface);
+    box-shadow: none;
+}
+
+.drive-pdf-navigation .button {
+    min-width: 34px;
+    padding: 0;
+    font-size: 22px;
+}
+
+.drive-pdf-navigation .drive-pdf-status {
+    min-width: 6.7em;
+    white-space: nowrap;
+}
+
+.drive-pdf-search {
+    flex: 1 1 330px;
+    flex-wrap: wrap;
+    column-gap: 10px;
+}
+
+.drive-pdf-search-controls input[type="search"] {
+    width: min(210px, 100%);
+    min-width: 70px;
+    margin: 0;
+    border-color: var(--drive-line);
+}
+
+.drive-pdf-find-count {
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+}
+
+.drive-pdf-copy-result p { margin: 0; }
+
+.drive-pdf-stage {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-height: 210px;
+    overflow: hidden;
+    isolation: isolate;
+    color: var(--ink);
+    background: color-mix(in srgb, var(--drive-surface) 86%, var(--ink));
+}
+
+[data-theme="dark"] .drive-pdf-stage {
+    background: color-mix(in srgb, var(--drive-surface) 67%, #000);
+}
+
+.drive-pdf-viewport {
+    position: absolute;
+    inset: 0;
+    padding: 18px 20px 74px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-color: var(--drive-muted) transparent;
+}
+
+.drive-pdf-viewport:focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: -3px;
+}
+
+.drive-pdf-sheet {
+    position: relative;
+    width: 0;
+    margin-inline: auto;
+    background: #fff;
+    box-shadow: 0 2px 6px #10182829, 0 12px 30px #10182823;
+}
+
+.drive-pdf-reader .drive-pdf-sheet img {
+    display: block;
+    width: 100%;
+    max-width: none;
+    height: auto;
+    max-height: none;
+    margin: 0;
+    border: 0;
+}
+
+.drive-pdf-marks {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.drive-pdf-highlight {
+    position: absolute;
+    border-radius: 2px;
+    background: rgb(255 221 54 / 54%);
+    mix-blend-mode: multiply;
+}
+
+.drive-pdf-highlight.is-current {
+    background: rgb(255 155 43 / 59%);
+    outline: 1px solid #b85e09;
+    outline-offset: -1px;
+}
+
+.drive-pdf-zoom {
+    position: absolute;
+    z-index: 2;
+    bottom: 14px;
+    left: 50%;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    width: max-content;
+    max-width: calc(100% - 20px);
+    padding: 4px;
+    transform: translateX(-50%);
+    color: #f8fafc;
+    border: 1px solid #ffffff35;
+    border-radius: 10px;
+    background: rgb(27 37 52 / 96%);
+    box-shadow: 0 5px 24px #10182850;
+}
+
+.drive-pdf-zoom-value {
+    min-width: 4ch;
+    text-align: center;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.drive-pdf-zoom-button {
+    min-width: 34px;
+    min-height: 34px;
+    padding: 4px 7px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    font-weight: 650;
+}
+
+.drive-pdf-zoom-button:nth-child(3) { margin-right: 3px; }
+.drive-pdf-zoom-button:is(:first-child, :nth-child(3)) { font-size: 19px; }
+.drive-pdf-zoom-button[aria-pressed="true"],
+.drive-pdf-zoom-button:hover:not(:disabled) { background: #ffffff25; }
+.drive-pdf-zoom-button:disabled { opacity: .46; cursor: default; }
+
+.drive-pdf-zoom-button:focus-visible {
+    outline: 2px solid #bddfff;
+    outline-offset: -2px;
+}
+
+.drive-pdf-loading,
+.drive-pdf-stage .drive-pdf-error {
+    position: absolute;
+    z-index: 3;
+    top: 50%;
+    left: 50%;
+    width: max-content;
+    max-width: calc(100% - 24px);
+    padding: 10px 14px;
+    margin: 0;
+    transform: translate(-50%, -50%);
+    border: 1px solid var(--drive-line);
+    border-radius: 9px;
+    background: var(--drive-surface);
+    box-shadow: var(--shadow);
+}
+
+.drive-pdf-stage .drive-pdf-error { max-width: min(420px, calc(100% - 24px)); }
+.drive-pdf-loading[hidden],
+.drive-pdf-stage .drive-pdf-error[hidden] { display: none; }
+
+@media (max-width: 680px) {
+    .drive-dialog:has(.drive-pdf-reader) {
+        width: calc(100% - 12px);
+        height: calc(100dvh - 12px);
+    }
+
+    .drive-pdf-reader-toolbar {
+        column-gap: 8px;
+        padding-inline: 8px;
+    }
+
+    .drive-pdf-search {
+        flex-basis: 100%;
+        order: 1;
+    }
+
+    .drive-pdf-search-controls { flex: 1; }
+    .drive-pdf-search-controls input[type="search"] { flex: 1; }
+    .drive-pdf-viewport { padding: 10px 9px 62px; }
+    .drive-pdf-zoom { bottom: 10px; }
+}

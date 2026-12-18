@@ -1,0 +1,94 @@
+{% extends "organization/settings_base.html" %}
+
+{% block title %}Access policies · Settings · QueryCanvas{% endblock %}
+
+{% block settings_content %}
+<section aria-labelledby="organization-heading">
+    <header class="org-access-heading">
+        <div>
+            <h2 id="organization-heading">Access management</h2>
+            <p>Assign roles by section and review who has access.</p>
+        </div>
+        <div class="settings-actions">
+            <a class="button button-outline button-small" href="{% url 'drive:index' %}">File and folder sharing <span aria-hidden="true">↗</span></a>
+            {% if is_super_admin %}<a class="button button-outline button-small" href="{% url 'organization:accounts' %}#settings-groups">Manage groups</a>{% endif %}
+        </div>
+    </header>
+
+    <div class="org-access-grid">
+        <section class="org-access-card" aria-labelledby="new-assignment">
+            <h3 id="new-assignment">Grant access</h3>
+            <form method="post" class="org-assignment-form">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="grant">
+                {{ assignment_form.non_field_errors }}
+                {% for field in assignment_form %}
+                    <div class="org-field">
+                        {{ field.label_tag }}
+                        {{ field }}
+                        {{ field.errors }}
+                        {% if field.name == "expires_at" %}
+                            <small>{{ organization_timezone }}. {% if is_super_admin %}Leave blank for ongoing access.{% else %}A grant ends at the latest when your own admin access ends.{% endif %}</small>
+                        {% endif %}
+                    </div>
+                {% endfor %}
+                <button type="submit" class="button">Grant access</button>
+            </form>
+        </section>
+
+        <section class="org-access-card org-access-records" aria-labelledby="access-records">
+            <header>
+                <h3 id="access-records">Assignments</h3>
+                <form method="get" class="org-filter">
+                    <label for="org-scope">Section</label>
+                    <select id="org-scope" name="section">
+                        <option value="">All I manage</option>
+                        {% for key, label in managed_sections %}
+                        <option value="{{ key }}"{% if selected_section == key %} selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                    <button type="submit" class="tool-button">Filter</button>
+                </form>
+            </header>
+            {% if assignments %}
+            <div class="org-table-scroll" tabindex="0">
+                <table>
+                    <thead><tr><th scope="col">Account or group</th><th scope="col">Section</th><th scope="col">Role</th><th scope="col">Access</th><th scope="col">Issued by</th><th scope="col">Action</th></tr></thead>
+                    <tbody>
+                        {% for assignment in assignments %}
+                        <tr>
+                            <td><strong>{{ assignment.principal_name }}</strong><small>{% if assignment.group_id %}Group{% else %}Account{% endif %}</small></td>
+                            <td>{{ assignment.get_section_display }}</td>
+                            <td>{{ assignment.get_role_display }}</td>
+                            <td>
+                                <span class="org-grant-status" data-state="{{ assignment.status|slugify }}">{{ assignment.status }}</span>
+                                {% if assignment.expires_at %}<small>{{ assignment.expires_at|date:"j M Y, H:i" }}</small>{% endif %}
+                            </td>
+                            <td>{{ assignment.issued_by|default:"System" }}</td>
+                            <td>{% if assignment.may_revoke %}
+                                <form method="post">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="revoke">
+                                    <input type="hidden" name="assignment" value="{{ assignment.pk }}">
+                                    <button class="tool-button org-revoke" type="submit" aria-label="Revoke {{ assignment.get_role_display }} access for {{ assignment.principal_name }}">Revoke</button>
+                                </form>
+                            {% else %}—{% endif %}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% if assignment_page.has_other_pages %}
+            <nav class="org-pagination" aria-label="Assignment pages">
+                {% if assignment_page.has_previous %}<a href="?section={{ selected_section|urlencode }}&amp;page={{ assignment_page.previous_page_number }}">Previous</a>{% endif %}
+                <span>Page {{ assignment_page.number }} of {{ assignment_page.paginator.num_pages }}</span>
+                {% if assignment_page.has_next %}<a href="?section={{ selected_section|urlencode }}&amp;page={{ assignment_page.next_page_number }}">Next</a>{% endif %}
+            </nav>
+            {% endif %}
+            {% else %}
+                <p class="org-empty">No assignments in the selected sections.</p>
+            {% endif %}
+        </section>
+    </div>
+</section>
+{% endblock %}

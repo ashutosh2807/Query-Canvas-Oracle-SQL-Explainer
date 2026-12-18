@@ -1,0 +1,451 @@
+{
+    "success": true,
+    "dialect": "oracle",
+    "sql": "SELECT\n    a.customer_id,\n    b.customer_name\nFROM customer a,\n     customer_detail b\nWHERE a.customer_id = b.customer_id(+)",
+    "normalized_sql": "SELECT a.customer_id, b.customer_name FROM customer a, customer_detail b WHERE a.customer_id = b.customer_id (+)",
+    "expression_type": "Select",
+    "analysis": {
+        "select_sql": "SELECT a.customer_id, b.customer_name FROM customer AS a, customer_detail AS b WHERE a.customer_id = b.customer_id",
+        "tables": [
+            {
+                "catalog": null,
+                "db": null,
+                "table": "customer",
+                "alias": "a",
+                "sql": "customer AS a"
+            }
+        ],
+        "joins": [
+            {
+                "type": "INNER",
+                "table": {
+                    "catalog": null,
+                    "db": null,
+                    "table": "customer_detail",
+                    "alias": "b",
+                    "sql": "customer_detail AS b"
+                },
+                "condition": null,
+                "using": [],
+                "sql": ", customer_detail AS b"
+            }
+        ],
+        "where": {
+            "condition": "a.customer_id = b.customer_id",
+            "sql": "WHERE a.customer_id = b.customer_id",
+            "columns": [
+                {
+                    "catalog": null,
+                    "db": null,
+                    "table": "a",
+                    "column": "customer_id",
+                    "sql": "a.customer_id"
+                },
+                {
+                    "catalog": null,
+                    "db": null,
+                    "table": "b",
+                    "column": "customer_id",
+                    "sql": "b.customer_id"
+                }
+            ]
+        },
+        "select_columns": [
+            {
+                "expression": "a.customer_id",
+                "alias": "customer_id",
+                "type": "Column",
+                "source_columns": [
+                    {
+                        "catalog": null,
+                        "db": null,
+                        "table": "a",
+                        "column": "customer_id",
+                        "sql": "a.customer_id"
+                    }
+                ]
+            },
+            {
+                "expression": "b.customer_name",
+                "alias": "customer_name",
+                "type": "Column",
+                "source_columns": [
+                    {
+                        "catalog": null,
+                        "db": null,
+                        "table": "b",
+                        "column": "customer_name",
+                        "sql": "b.customer_name"
+                    }
+                ]
+            }
+        ],
+        "group_by": [],
+        "order_by": [],
+        "ctes": [],
+        "subqueries": [],
+        "columns_referenced": [
+            {
+                "catalog": null,
+                "db": null,
+                "table": "a",
+                "column": "customer_id",
+                "sql": "a.customer_id"
+            },
+            {
+                "catalog": null,
+                "db": null,
+                "table": "b",
+                "column": "customer_name",
+                "sql": "b.customer_name"
+            },
+            {
+                "catalog": null,
+                "db": null,
+                "table": "b",
+                "column": "customer_id",
+                "sql": "b.customer_id"
+            }
+        ]
+    },
+    "ast": [
+        {
+            "c": "sqlglot.expressions.query.Select"
+        },
+        {
+            "i": 0,
+            "k": "expressions",
+            "a": true,
+            "c": "sqlglot.expressions.core.Column"
+        },
+        {
+            "i": 1,
+            "k": "this",
+            "c": "sqlglot.expressions.core.Identifier",
+            "m": {
+                "line": 2,
+                "col": 17,
+                "start": 13,
+                "end": 23
+            }
+        },
+        {
+            "i": 2,
+            "k": "this",
+            "v": "customer_id"
+        },
+        {
+            "i": 2,
+            "k": "quoted",
+            "v": false
+        },
+        {
+            "i": 1,
+            "k": "table",
+            "c": "sqlglot.expressions.core.Identifier",
+            "m": {
+                "line": 2,
+                "col": 5,
+                "start": 11,
+                "end": 11
+            }
+        },
+        {
+            "i": 5,
+            "k": "this",
+            "v": "a"
+        },
+        {
+            "i": 5,
+            "k": "quoted",
+            "v": false
+        },
+        {
+            "i": 1,
+            "k": "join_mark",
+            "v": false
+        },
+        {
+            "i": 0,
+            "k": "expressions",
+            "a": true,
+            "c": "sqlglot.expressions.core.Column"
+        },
+        {
+            "i": 9,
+            "k": "this",
+            "c": "sqlglot.expressions.core.Identifier",
+            "m": {
+                "line": 3,
+                "col": 19,
+                "start": 32,
+                "end": 44
+            }
+        },
+        {
+            "i": 10,
+            "k": "this",
+            "v": "customer_name"
+        },
+        {
+            "i": 10,
+            "k": "quoted",
+            "v": false
+        },
+        {
+            "i": 9,
+            "k": "table",
+            "c": "sqlglot.expressions.core.Identifier",
+            "m": {
+                "line": 3,
+                "col": 5,
+                "start": 30,
+                "end": 30
+            }
+        },
+        {
+            "i": 13,
+            "k": "this",
+            "v": "b"
+        },
+        {
+            "i": 13,
+            "k": "quoted",
+            "v": false
+        },
+        {
+            "i": 9,
+            "k": "join_mark",
+            "v": false
+        },
+        {
+            "i": 0,
+            "k": "from_",
+            "c": "sqlglot.expressions.query.From"
+        },
+        {
+            "i": 17,
+            "k": "this",
+            "c": "sqlglot.expressions.query.Table"
+        },
+        {
+            "i": 18,
+            "k": "this",
+            "c": "sqlglot.expressions.core.Identifier",
+            "m": {
+                "line": 4,
+                "col": 13,
+                "start": 51,
+                "end": 58
+            }
+        },
+        {
+            "i": 19,
+            "k": "this",
+            "v": "customer"
+        },
+        {
+            "i": 19,
+            "k": "quoted",
+            "v": false
+        },
+        {
+            "i": 18,
+            "k": "alias",
+            "c": "sqlglot.expressions.query.TableAlias"
+        },
+        {
+            "i": 22,
+            "k": "this",
+            "c": "sqlglot.expressions.core.Identifier",
+            "m": {
+                "line": 4,
+                "col": 15,
+                "start": 60,
+                "end": 60
+            }
+        },
+        {
+            "i": 23,
+            "k": "this",
+            "v": "a"
+        },
+        {
+            "i": 23,
+            "k": "quoted",
+            "v": false
+        },
+        {
+            "i": 0,
+            "k": "joins",
+            "a": true,
+            "c": "sqlglot.expressions.query.Join"
+        },
+        {
+            "i": 26,
+            "k": "this",
+            "c": "sqlglot.expressions.query.Table"
+        },
+        {
+            "i": 27,
+            "k": "this",
+            "c": "sqlglot.expressions.core.Identifier",
+            "m": {
+                "line": 5,
+                "col": 20,
+                "start": 68,
+                "end": 82
+            }
+        },
+        {
+            "i": 28,
+            "k": "this",
+            "v": "customer_detail"
+        },
+        {
+            "i": 28,
+            "k": "quoted",
+            "v": false
+        },
+        {
+            "i": 27,
+            "k": "alias",
+            "c": "sqlglot.expressions.query.TableAlias"
+        },
+        {
+            "i": 31,
+            "k": "this",
+            "c": "sqlglot.expressions.core.Identifier",
+            "m": {
+                "line": 5,
+                "col": 22,
+                "start": 84,
+                "end": 84
+            }
+        },
+        {
+            "i": 32,
+            "k": "this",
+            "v": "b"
+        },
+        {
+            "i": 32,
+            "k": "quoted",
+            "v": false
+        },
+        {
+            "i": 0,
+            "k": "where",
+            "c": "sqlglot.expressions.query.Where"
+        },
+        {
+            "i": 35,
+            "k": "this",
+            "c": "sqlglot.expressions.core.EQ"
+        },
+        {
+            "i": 36,
+            "k": "this",
+            "c": "sqlglot.expressions.core.Column"
+        },
+        {
+            "i": 37,
+            "k": "this",
+            "c": "sqlglot.expressions.core.Identifier",
+            "m": {
+                "line": 6,
+                "col": 19,
+                "start": 94,
+                "end": 104
+            }
+        },
+        {
+            "i": 38,
+            "k": "this",
+            "v": "customer_id"
+        },
+        {
+            "i": 38,
+            "k": "quoted",
+            "v": false
+        },
+        {
+            "i": 37,
+            "k": "table",
+            "c": "sqlglot.expressions.core.Identifier",
+            "m": {
+                "line": 6,
+                "col": 7,
+                "start": 92,
+                "end": 92
+            }
+        },
+        {
+            "i": 41,
+            "k": "this",
+            "v": "a"
+        },
+        {
+            "i": 41,
+            "k": "quoted",
+            "v": false
+        },
+        {
+            "i": 37,
+            "k": "join_mark",
+            "v": false
+        },
+        {
+            "i": 36,
+            "k": "expression",
+            "c": "sqlglot.expressions.core.Column"
+        },
+        {
+            "i": 45,
+            "k": "this",
+            "c": "sqlglot.expressions.core.Identifier",
+            "m": {
+                "line": 6,
+                "col": 35,
+                "start": 110,
+                "end": 120
+            }
+        },
+        {
+            "i": 46,
+            "k": "this",
+            "v": "customer_id"
+        },
+        {
+            "i": 46,
+            "k": "quoted",
+            "v": false
+        },
+        {
+            "i": 45,
+            "k": "table",
+            "c": "sqlglot.expressions.core.Identifier",
+            "m": {
+                "line": 6,
+                "col": 23,
+                "start": 108,
+                "end": 108
+            }
+        },
+        {
+            "i": 49,
+            "k": "this",
+            "v": "b"
+        },
+        {
+            "i": 49,
+            "k": "quoted",
+            "v": false
+        },
+        {
+            "i": 45,
+            "k": "join_mark",
+            "v": true
+        }
+    ]
+}

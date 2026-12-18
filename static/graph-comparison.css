@@ -1,0 +1,131 @@
+.graph-history-dialog {
+    width: min(1160px, calc(100% - 28px));
+    max-height: 90vh;
+    overflow: auto;
+    padding: 18px;
+    background: var(--surface, var(--white));
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    box-shadow: var(--shadow, 0 24px 68px #0003);
+}
+.graph-history-dialog::backdrop { background: #10172499; }
+.graph-history-dialog form.dialog-head { flex-direction: row; }
+.graph-history-versions[hidden] { display: none; }
+.graph-history-versions, .graph-comparison-filters, .graph-comparison-paging {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 7px;
+}
+.graph-history-versions { margin-bottom: 12px; }
+.graph-history-versions label {
+    display: grid;
+    flex: 1 1 210px;
+    min-width: 0;
+    gap: 4px;
+    font-weight: 650;
+    font-size: 12px;
+}
+.graph-history-versions select {
+    width: 100%;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 7px 9px;
+    background: var(--surface-soft, var(--paper));
+    color: var(--ink);
+    font: inherit;
+}
+.graph-comparison {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(160px, 214px);
+    align-items: start;
+    gap: 10px;
+    min-width: 0;
+    font-size: 13px;
+}
+.graph-comparison-filters, .graph-comparison > .graph-comparison-note { grid-column: 1 / -1; }
+.graph-comparison :is(button:focus-visible, select:focus-visible), .graph-history-versions select:focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: 2px;
+}
+.graph-comparison [aria-pressed="true"] {
+    border-color: var(--blue);
+    background: color-mix(in srgb, var(--blue) 14%, var(--surface, var(--white)));
+    color: var(--ink);
+}
+.graph-comparison-images {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+.graph-comparison-pane {
+    margin: 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface-soft, var(--paper));
+}
+.graph-comparison-pane figcaption {
+    padding: 6px 9px;
+    border-bottom: 1px solid var(--line);
+    font-weight: 650;
+}
+.graph-comparison-pane canvas {
+    display: block;
+    width: 100%;
+    background-color: var(--surface, var(--white));
+    background-image: radial-gradient(var(--line) 1px, transparent 1px);
+    background-size: 14px 14px;
+}
+.graph-comparison-list { min-width: 0; display: grid; gap: 6px; }
+.graph-comparison-items { display: grid; gap: 4px; max-height: 325px; overflow: auto; padding: 2px 3px; }
+.graph-comparison-item {
+    --change: #269965;
+    display: grid;
+    justify-items: start;
+    gap: 4px;
+    border: 1px solid var(--line);
+    border-inline-start: 3px solid var(--change);
+    border-radius: 6px;
+    padding: 6px 7px;
+    color: var(--ink);
+    background: var(--surface, var(--white));
+    font: inherit;
+    text-align: start;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+.graph-comparison-item[data-change="removed"] { --change: #d15758; }
+.graph-comparison-item[data-change="changed"] { --change: #bf8128; }
+.graph-comparison-item:hover { background: var(--surface-soft, var(--paper)); }
+.graph-comparison-chip {
+    background: color-mix(in srgb, var(--change) 19%, var(--surface, var(--white)));
+    color: var(--ink);
+    border-radius: 4px;
+    padding: 1px 4px;
+    font-size: 10px;
+    font-weight: 700;
+}
+.graph-comparison-item small, .graph-comparison-note { color: var(--muted); }
+.graph-comparison-fields { overflow: auto; }
+.graph-comparison-fields h3 { margin: 10px 0 6px; font-size: 14px; overflow-wrap: anywhere; }
+.graph-comparison-fields p { margin: 4px 0; overflow-wrap: anywhere; }
+.graph-comparison-fields table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.graph-comparison-fields :is(th, td) {
+    padding: 5px 7px;
+    border-bottom: 1px solid var(--line);
+    text-align: start;
+    vertical-align: top;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.graph-comparison-fields :is(th, td):first-child { width: 27%; }
+
+@media (max-width: 720px) {
+    .graph-comparison { grid-template-columns: minmax(0, 1fr); }
+    .graph-comparison-items { max-height: 210px; }
+}
+@media (max-width: 460px) {
+    .graph-comparison-images { grid-template-columns: minmax(0, 1fr); }
+}

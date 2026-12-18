@@ -1,0 +1,26 @@
+{% extends "organization/settings_base.html" %}
+
+{% block settings_content %}
+<section class="org-access-card settings-quota" aria-labelledby="editor-settings-heading">
+    <h2 id="editor-settings-heading">Code editor</h2>
+    <p>Choose when Drive saves your changes to code and text files. These settings apply to your account.</p>
+    <form method="post" class="org-assignment-form">
+        {% csrf_token %}
+        {{ editor_form.non_field_errors }}
+        <div class="org-field">
+            {{ editor_form.mode.label_tag }}
+            {{ editor_form.mode }}
+            {{ editor_form.mode.errors }}
+        </div>
+        <div class="org-field settings-exact-limit">
+            {{ editor_form.delay_ms.label_tag }}
+            {{ editor_form.delay_ms }}
+            {{ editor_form.delay_ms.errors }}
+            <small id="id_delay_ms_helptext">{{ editor_form.delay_ms.help_text }}</small>
+        </div>
+        <div class="settings-actions">
+            <button type="submit" class="button">Save editor settings</button>
+        </div>
+    </form>
+</section>
+{% endblock %}

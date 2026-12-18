@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+
+{% block title %}QueryCanvas · See what your SQL is doing{% endblock %}
+
+{% block content %}
+<section class="landing-shell">
+    <div class="hero-copy">
+        <h1>Trace your <em>SQL.</em></h1>
+        <p class="hero-description">Turn a query into an interactive map. Follow joins and subqueries, inspect table relationships, and see where the result comes from.</p>
+        <div class="hero-actions">
+            <a class="button" href="{% url 'dashboard' %}">Open workbench <span aria-hidden="true">↗</span></a>
+            <a class="button button-outline" href="{% url 'manual_diagram' %}">Open designer</a>
+        </div>
+        <div class="hero-footnote"><span class="status-dot" aria-hidden="true"></span> Read-only analysis with no database connection</div>
+    </div>
+    <div class="hero-visual" aria-label="Example query map">
+        <div class="visual-grid"></div>
+        <div class="visual-label">Example query flow <span>Totals by region</span></div>
+        <div class="diagram-preview">
+            <div class="preview-card table-card preview-customer"><span class="card-kind">TABLE</span><strong>customers</strong><small>customer_id · region</small></div>
+            <div class="preview-card table-card preview-orders"><span class="card-kind">TABLE</span><strong>orders</strong><small>customer_id · amount</small></div>
+            <div class="preview-card op-card preview-join"><span class="card-kind">LEFT JOIN</span><strong>Match customers</strong><small>ON customer_id</small></div>
+            <div class="preview-card result-card"><span class="card-kind">GROUP BY</span><strong>region, total</strong><small>SUM(amount)</small></div>
+            <svg class="preview-wires" viewBox="0 0 600 320" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M180 96 C202 96 194 163 216 163"/><path d="M180 237 C202 237 194 163 216 163"/>
+                <path d="M384 163 H420"/>
+            </svg>
+        </div>
+    </div>
+</section>
+<section class="feature-row">
+    <div><strong>Query flow</strong><p>Trace operations from input tables to the final result.</p></div>
+    <div><strong>ER diagrams</strong><p>Inspect the relationships defined by your joins.</p></div>
+    <div><strong>Workflow designer</strong><p>Build, annotate, and save custom diagrams.</p></div>
+</section>
+{% endblock %}

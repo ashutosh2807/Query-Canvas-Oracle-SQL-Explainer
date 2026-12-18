@@ -1,0 +1,112 @@
+{% if catalog_profiles %}
+<form class="etl-section etl-catalog-filters" method="get" aria-label="Search Oracle database">
+    <input type="hidden" name="mode" value="database">
+    <label class="etl-field"><span>Oracle connection</span>
+        <select name="profile" required>
+            <option value="">Choose connection</option>
+            {% for profile in catalog_profiles %}
+            <option value="{{ profile }}"{% if profile == catalog_profile %} selected{% endif %}>{{ profile }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    <label class="etl-field"><span>Schema</span>
+        <input name="schema" type="search" maxlength="128" value="{{ catalog_schema }}" list="etlCatalogSchemas" placeholder="Any schema when searching">
+        <datalist id="etlCatalogSchemas">
+            {% for schema in catalog_schemas %}<option value="{{ schema }}"></option>{% endfor %}
+        </datalist>
+    </label>
+    <label class="etl-field"><span>Object type</span>
+        <select name="kind">
+            <option value="">All object types</option>
+            {% for kind in catalog_kinds %}
+            <option value="{{ kind }}"{% if kind == catalog_kind %} selected{% endif %}>{{ kind|lower|capfirst }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    <label class="etl-field"><span>Object name</span>
+        <input name="q" type="search" maxlength="260" value="{{ catalog_search }}" placeholder="Object or schema.object">
+    </label>
+    <label class="etl-field"><span>Column name</span>
+        <input name="column" type="search" maxlength="128" value="{{ catalog_column }}" placeholder="Any column">
+    </label>
+    <button class="button button-small" type="submit">Search</button>
+</form>
+{% endif %}
+{% if catalog_error %}
+<p class="etl-catalog-message" role="alert">{{ catalog_error }}</p>
+{% elif not catalog_profiles %}
+<p class="etl-empty">Add an Oracle connection to browse its database. <a href="{% url 'organization:oracle' %}">Oracle connection settings</a></p>
+{% elif not catalog_loaded %}
+<p class="etl-empty">Choose an Oracle connection and select Search.</p>
+{% endif %}
+
+{% if catalog_loaded %}
+<div class="etl-catalog-workspace">
+    <section class="etl-catalog-results" aria-label="Oracle search results">
+        <div class="etl-panel-head"><h2>Objects</h2>{% if catalog_scope %}<small>{{ catalog_scope }}</small>{% endif %}</div>
+        {% if catalog_objects %}
+        <div class="etl-table-scroll">
+            <table class="etl-table etl-catalog-table">
+                <thead><tr><th scope="col">Object</th><th scope="col">Type</th></tr></thead>
+                <tbody>
+                {% for item in catalog_objects %}
+                <tr{% if item.url == catalog_object.url %} class="etl-catalog-current"{% endif %}>
+                    <td><a href="{{ item.url }}#catalog-object"{% if item.url == catalog_object.url %} aria-current="true"{% endif %}>{{ item.label }}</a></td>
+                    <td>{{ item.kind|lower|capfirst }}</td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="etl-empty">No Oracle objects match these filters.</p>
+        {% endif %}
+        {% if catalog_previous or catalog_next %}
+        <nav class="etl-section etl-inline etl-catalog-pages" aria-label="Oracle result pages">
+            {% if catalog_previous %}<a href="{{ catalog_previous }}">Previous</a>{% endif %}
+            <span>Page {{ catalog_page }}</span>
+            {% if catalog_next %}<a href="{{ catalog_next }}">Next</a>{% endif %}
+        </nav>
+        {% endif %}
+    </section>
+
+    <section class="etl-catalog-detail" id="catalog-object" aria-labelledby="catalog-object-heading">
+    {% if catalog_object %}
+        <header class="etl-panel-head">
+            <div>
+                <h2 id="catalog-object-heading">{{ catalog_object.label }}</h2>
+                <small>{{ catalog_object.kind|lower|capfirst }}{% if catalog_object.status %} · {{ catalog_object.status|lower|capfirst }}{% endif %}</small>
+            </div>
+            {% if catalog_workflow_url %}
+                <a class="button button-outline button-small" href="{{ catalog_workflow_url }}">Find workflow usage</a>
+            {% endif %}
+        </header>
+        {% for warning in catalog_object.warnings %}<p class="etl-catalog-message">{{ warning }}</p>{% endfor %}
+        <div class="etl-catalog-map" aria-label="Oracle object dependencies">
+            {% include "etl/catalog_relationships.html" with heading="Upstream" relationships=catalog_object.upstream only %}
+            <div class="etl-catalog-focus" data-upstream="{{ catalog_object.upstream|yesno:'true,false' }}" data-downstream="{{ catalog_object.downstream|yesno:'true,false' }}">
+                <span>{{ catalog_object.kind|lower|capfirst }}</span>
+                <strong>{{ catalog_object.label }}</strong>
+            </div>
+            {% include "etl/catalog_relationships.html" with heading="Downstream" relationships=catalog_object.downstream only %}
+        </div>
+        {% if catalog_object.columns %}
+        <div class="etl-panel-head"><h3>Columns <small>{{ catalog_object.columns|length }}</small></h3></div>
+        <div class="etl-table-scroll">
+            <table class="etl-table etl-catalog-table">
+                <thead><tr><th scope="col">Column</th><th scope="col">Data type</th><th scope="col">Nullable</th></tr></thead>
+                <tbody>
+                {% for column in catalog_object.columns %}
+                <tr><td>{{ column.name }}</td><td>{{ column.data_type }}</td><td>{{ column.nullable|yesno:"Yes,No,Unknown" }}</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% endif %}
+    {% else %}
+        <div class="etl-panel-head"><h2 id="catalog-object-heading">Object details</h2></div>
+        <p class="etl-empty">Select an object to see its dependencies and columns.</p>
+    {% endif %}
+    </section>
+</div>
+{% endif %}

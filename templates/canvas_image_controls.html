@@ -1,0 +1,35 @@
+<fieldset id="canvasImageControls" hidden>
+    <legend>Image</legend>
+    <div class="image-adjustments">
+        <div class="image-preview-column">
+            <div class="image-preview-stage"><div id="imagePreview"></div></div>
+            <p>Drag the preview to reposition a crop.</p>
+            <div class="image-tool-row">
+                <button type="button" id="imageRotate" class="tool-button" title="Rotate 90° clockwise">↻ Rotate</button>
+                <button type="button" id="imageFlipX" class="tool-button" aria-pressed="false" aria-label="Flip horizontally" title="Flip horizontally">↔ Flip</button>
+                <button type="button" id="imageFlipY" class="tool-button" aria-pressed="false" aria-label="Flip vertically" title="Flip vertically">↕ Flip</button>
+            </div>
+        </div>
+        <div class="image-sliders">
+            <label for="imageFit">Fit
+                <select id="imageFit">
+                    <option value="contain">Show whole image</option>
+                    <option value="cover">Fill and crop</option>
+                    <option value="stretch">Stretch to frame</option>
+                </select>
+            </label>
+            <label>Zoom <input type="range" id="imageZoom" min="100" max="400"><output for="imageZoom"></output></label>
+            <label>Horizontal <input type="range" id="imageX" min="0" max="100"><output for="imageX"></output></label>
+            <label>Vertical <input type="range" id="imageY" min="0" max="100"><output for="imageY"></output></label>
+            <label>Brightness <input type="range" id="imageBrightness" min="0" max="200"><output for="imageBrightness"></output></label>
+            <label>Contrast <input type="range" id="imageContrast" min="0" max="200"><output for="imageContrast"></output></label>
+            <label>Saturation <input type="range" id="imageSaturation" min="0" max="200"><output for="imageSaturation"></output></label>
+        </div>
+    </div>
+    <div class="image-tool-row">
+        <button type="button" id="replaceCanvasImage" class="tool-button">Replace image</button>
+        {% if user.is_authenticated %}<button type="button" id="replaceDriveImage" class="tool-button">Replace from Drive</button>{% endif %}
+        <button type="button" id="imageReset" class="tool-button">Reset adjustments</button>
+    </div>
+    <p id="imageEditStatus" role="status" hidden></p>
+</fieldset>

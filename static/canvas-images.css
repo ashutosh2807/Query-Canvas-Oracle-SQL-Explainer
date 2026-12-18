@@ -1,0 +1,84 @@
+.palette-images {
+    display: flex;
+    align-items: stretch;
+    gap: 4px;
+    min-width: 0;
+}
+.palette-images .palette-item {
+    flex: 1;
+    min-width: 0;
+    min-height: 42px;
+    padding: 5px 7px;
+    cursor: pointer;
+}
+.palette-images .tool-button { padding: 5px 7px; font-size: 10px; }
+#canvasImageError, #imageEditStatus { margin: 0; padding: 8px 12px; color: var(--ink); background: color-mix(in srgb, #dc596b 14%, var(--paper)); font-size: 12px; }
+#canvasImageError[data-busy], #imageEditStatus[data-busy] { background: color-mix(in srgb, var(--blue) 10%, var(--paper)); }
+.diagram-card .diagram-node.shape-image {
+    width: 240px;
+    height: 160px;
+    min-height: 0;
+    padding: 0;
+    gap: 0;
+    overflow: hidden;
+    border: 0 solid var(--shape-stroke, var(--line));
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+.diagram-card .diagram-node.shape-image:not([data-border-style="none"])[data-custom-stroke],
+.diagram-card .diagram-node.shape-image:is([data-border-style="dotted"], [data-border-style="solid"], [data-border-style="dashed"]) { border-width: 1px; }
+.diagram-card .diagram-node.shape-image.selected { outline: 2px solid var(--blue); outline-offset: 3px; }
+.diagram-node.shape-image .diagram-node-content { flex: 0 0 auto; gap: 2px; align-items: center; text-align: center; }
+.diagram-node.shape-image .diagram-node-legend { margin: 0; padding: 3px 6px; }
+.canvas-image-frame {
+    position: relative;
+    display: block;
+    width: 100%;
+    min-height: 0;
+    overflow: hidden;
+    flex: 1;
+    pointer-events: none;
+    user-select: none;
+}
+.canvas-image-frame img { position: absolute; max-width: none; max-height: none; }
+#nodeDialog.is-image-editor { width: min(690px, calc(100% - 24px)); }
+#nodeDialog.is-image-editor :is(label[for=newNodeType], #newNodeType, label[for=newNodeShape], #newNodeShape, #nodeContainerSetting) { display: none; }
+#nodeDialog.is-image-editor .dialog-actions {
+    position: sticky;
+    z-index: 2;
+    bottom: -23px;
+    padding: 12px 0;
+    border-top: 1px solid var(--line);
+    background: inherit;
+}
+#nodeDialog.is-image-editor #nodeForm { background: inherit; }
+#canvasImageControls { margin: 2px 0; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; }
+#canvasImageControls legend { font-size: 12px; font-weight: 700; padding: 0 5px; }
+.image-adjustments { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.image-preview-column, .image-sliders { min-width: 0; }
+.image-preview-stage { display: grid; place-items: center; height: 170px; background: color-mix(in srgb, var(--ink) 5%, transparent); border-radius: 7px; }
+#imagePreview {
+    position: relative;
+    background: repeating-conic-gradient(color-mix(in srgb, var(--ink) 10%, transparent) 0 25%, transparent 0 50%) 0 0 / 14px 14px;
+    outline: 1px solid var(--line);
+    touch-action: none;
+    cursor: grab;
+}
+#imagePreview:active { cursor: grabbing; }
+#imagePreview .canvas-image-frame { height: 100%; }
+.image-preview-column p { font-size: 11px; color: var(--muted); margin: 7px 0; }
+.image-tool-row { display: flex; gap: 5px; flex-wrap: wrap; }
+#canvasImageControls > .image-tool-row { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+#imageReset { margin-left: auto; }
+.image-tool-row .tool-button { padding: 6px 9px; }
+.image-tool-row .tool-button[aria-pressed=true] { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 14%, transparent); }
+.image-sliders label { display: grid; grid-template-columns: 72px minmax(0, 1fr) 40px; align-items: center; gap: 6px; min-height: 29px; }
+.image-sliders select { grid-column: 2 / -1; }
+.image-sliders input[type=range] { padding: 0; margin: 0; height: 19px; accent-color: var(--blue); box-shadow: none; cursor: pointer; }
+.image-sliders output { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
+@media (max-width: 660px) {
+    .image-adjustments { grid-template-columns: 1fr; }
+    #imageReset { margin-left: 0; }
+    .palette-images { flex-wrap: wrap; }
+}

@@ -1,0 +1,33 @@
+{% load static %}
+<section id="procedureMap" class="procedure-analysis" aria-label="Database map" hidden
+    data-url="{% url 'procedure_map' %}" data-worker="{% static 'procedure-map-worker.js' %}?v=3">
+    <div class="procedure-analysis-bar">
+        <div class="procedure-result-tabs" role="group" aria-label="Map layers">
+            <button type="button" id="mapSchemas" aria-pressed="false">Schemas</button>
+            <button type="button" id="mapTypes" aria-pressed="false">Object types</button>
+            <button type="button" id="mapObjects" aria-pressed="false">All objects</button>
+            <button type="button" id="mapExplain" aria-pressed="false">Lineage explainer</button>
+        </div>
+        <span id="mapSummary"></span>
+        <div class="procedure-actions" id="mapZoom">
+            <button class="tool-button" type="button" id="mapMinus" aria-label="Zoom out">−</button>
+            <button class="tool-button" type="button" id="mapFit">Fit</button>
+            <button class="tool-button" type="button" id="mapPlus" aria-label="Zoom in">+</button>
+        </div>
+    </div>
+    <div class="map-progress">
+        <progress id="mapProgress" aria-label="Schema scan"></progress>
+        <span id="mapStatus" role="status"></span>
+        <button type="button" class="tool-button" id="mapCancel">Cancel scan</button>
+    </div>
+    <details id="mapNotices" hidden><summary></summary><ul></ul></details>
+    <div id="mapExplanation" hidden></div>
+    <div id="mapGraph">
+    <div id="mapFocus" hidden></div>
+    <div class="procedure-graph-layout">
+        <canvas class="procedure-graph-canvas" id="mapCanvas" aria-label="Interactive database lineage" tabindex="0"></canvas>
+        <aside id="mapInspector" class="procedure-graph-inspector" aria-label="Map details"></aside>
+    </div>
+    <div id="mapHint"></div>
+    </div>
+</section>

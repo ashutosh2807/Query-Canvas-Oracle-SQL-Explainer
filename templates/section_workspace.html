@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+
+{% block title %}{% if section == "flow" %}Flow Manager{% else %}Business Intelligence{% endif %} · QueryCanvas{% endblock %}
+
+{% block content %}
+<section class="workspace-shell">
+    <div class="workspace-intro">
+        <div>
+            <div class="eyebrow"><span class="eyebrow-dot"></span> Organization workspace</div>
+            {% if section == "flow" %}
+                <h1>Flow Manager</h1>
+                <p>Organize SQL, workflow definitions, and ETL outputs for your jobs.</p>
+            {% else %}
+                <h1>Business Intelligence</h1>
+                <p>Find reports and datasets you have access to in the application Drive.</p>
+            {% endif %}
+        </div>
+        <div class="query-storage-actions">
+            <a class="button button-outline" href="{% url 'drive:index' %}?upload=1">Upload files</a>
+            <a class="button" href="{% url 'drive:index' %}">Open Drive <span aria-hidden="true">↗</span></a>
+        </div>
+    </div>
+    <section class="query-card">
+        <div class="query-card-head">
+            <strong>{% if section == "flow" %}Workflows and artifacts{% else %}Reports and datasets{% endif %}</strong>
+            {% if section_manager %}<a class="quiet-link" href="{% url 'organization:access' %}">Manage access</a>{% endif %}
+        </div>
+        <div class="section-workspace-body">
+            {% if section == "flow" %}
+                <p>Build and save a workflow in the designer, then share its files through Drive. Job scheduling and execution are planned for this workspace.</p>
+                <a class="button button-small button-outline" href="{% url 'manual_diagram' %}">Open Workflow Designer</a>
+            {% else %}
+                <p>Use folder and file policies to share published data with the right people. The report builder and live reports are planned for this workspace.</p>
+            {% endif %}
+        </div>
+    </section>
+</section>
+{% endblock %}

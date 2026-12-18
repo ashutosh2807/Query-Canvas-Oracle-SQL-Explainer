@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}Sign in · QueryCanvas{% endblock %}
+
+{% block content %}
+<section class="auth-shell">
+    <h1>Sign in to QueryCanvas</h1>
+    <form method="POST" action="/login">
+        <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+        {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+        {{ form.non_field_errors }}
+        <label for="username">Username</label>
+        {{ form.username }}
+        {{ form.username.errors }}
+        <label for="password">Password</label>
+        {{ form.password }}
+        {{ form.password.errors }}
+        <button class="button" type="submit">Sign in <span>→</span></button>
+    </form>
+    <p class="auth-alt">New to QueryCanvas? <a href="/register">Create an account</a></p>
+</section>
+{% endblock %}

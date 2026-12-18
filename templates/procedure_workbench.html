@@ -1,0 +1,201 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}QueryCanvas · Oracle Procedure Workbench{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="{% static 'sql-line-numbers.css' %}?v=2">
+<link rel="stylesheet" href="{% static 'procedure-workbench.css' %}?v=8">
+<link rel="stylesheet" href="{% static 'procedure-explain.css' %}?v=1">
+{% if oracle_profiles %}<link rel="stylesheet" href="{% static 'procedure-map.css' %}?v=2">{% endif %}
+<section class="procedure-workbench" id="procedureWorkbench"
+    data-analyze-url="{% url 'procedure_analyze' %}"
+    data-query-url="{% url 'analyze_sql' %}"
+    data-worker="{% static 'procedure-map-worker.js' %}?v=3"
+    data-evidence-url="{% url 'procedure_evidence' %}"
+    data-workspace-key="{{ workspace_key }}"
+    data-drive-file="{{ drive_file }}">
+    <header class="procedure-header">
+        <div class="procedure-workspace-title">
+            <h1>Oracle Procedure Workbench</h1>
+            <span class="procedure-schema" id="procedureActiveScope" hidden></span>
+        </div>
+        <div class="procedure-actions">
+            {% if oracle_profiles %}<a class="button button-small button-outline" href="{% url 'etl:catalog' %}?mode=database">Oracle object search</a>{% endif %}
+            <button type="button" class="button button-small button-outline" id="procedureOpenLocal">Open local files</button>
+            <input type="file" id="procedureLocalFiles" accept=".sql,.pls,.plsql,.pks,.pkb,.prc,.fnc,.txt" multiple hidden>
+            <button type="button" class="button button-small button-outline" id="procedureOpenDrive">Open from Drive</button>
+            <button type="button" class="button button-small button-outline" id="procedureToggleSource"
+                aria-expanded="false" aria-controls="procedureAnalyzeForm">Source editor</button>
+            <button type="submit" form="procedureAnalyzeForm" class="button button-small" id="procedureAnalyzeButton" title="Analyze all open files (Ctrl+Enter)">Analyze workspace</button>
+        </div>
+    </header>
+    <p id="procedureStatus" class="procedure-status" role="status" aria-live="polite"></p>
+    <div class="procedure-layout">
+        <aside class="procedure-explorer" aria-label="Workspace explorer">
+            <div class="procedure-explorer-tabs" role="group" aria-label="Explorer views">
+                <button type="button" data-explorer-view="tables" aria-pressed="true">Tables</button>
+                <button type="button" data-explorer-view="sources" aria-pressed="false">Sources</button>
+                <button type="button" data-explorer-view="routines" aria-pressed="false">Routines</button>
+            </div>
+            {% if oracle_profiles %}
+            <div class="procedure-catalog-controls">
+                <label for="procedureOracleProfile">Oracle connection</label>
+                <select id="procedureOracleProfile">
+                    {% for profile in oracle_profiles %}<option value="{{ profile }}">{{ profile }}</option>{% endfor %}
+                </select>
+                <label for="procedureChooseSchemas">Schemas</label>
+                <button type="button" id="procedureChooseSchemas" aria-haspopup="dialog" aria-controls="procedureSchemaPicker">
+                    <span id="procedureChosenSchemas">Choose schemas</span>
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m4 6 4 4 4-4"/></svg>
+                </button>
+                <label for="procedureCatalogMode">Load as</label>
+                <select id="procedureCatalogMode">
+                    <option value="detail">Procedure details</option>
+                    <option value="map">Database map</option>
+                </select>
+                <div class="procedure-catalog-actions">
+                    <button type="button" class="button button-small" id="procedureAnalyzeCatalog" disabled>Load catalog</button>
+                    <button type="button" class="button button-small button-outline" id="procedureRefreshCatalog" title="Read the selected schemas from Oracle again" disabled>Refresh</button>
+                </div>
+                <small id="procedureCatalogState" hidden></small>
+            </div>
+            <div id="mapExplorer" hidden>
+                <input id="mapSearch" class="procedure-search" type="search" aria-label="Search database map" placeholder="Find schema.object" autocomplete="off">
+                <select id="mapKind" class="procedure-search" aria-label="Map object type"></select>
+                <div id="mapMatches"></div>
+                <div class="procedure-explorer-scroll"><ul id="mapList"></ul></div>
+                <div id="mapPages"></div>
+            </div>
+            {% endif %}
+            <div class="procedure-explorer-pane" data-explorer-pane="tables">
+                <label class="sr-only" for="procedureTableSearch">Filter objects</label>
+                <input class="procedure-search" id="procedureTableSearch" type="search" placeholder="Filter objects" autocomplete="off">
+                <label class="sr-only" for="procedureObjectType">Object type</label>
+                <select class="procedure-search" id="procedureObjectType">
+                    <option value="">All object types</option>
+                    <option value="TABLE">Tables</option>
+                    <option value="VIEW">Views</option>
+                    <option value="MATERIALIZED VIEW">Materialized views</option>
+                    <option value="SYNONYM">Synonyms</option>
+                </select>
+                <div class="procedure-explorer-caption" id="procedureTableCount" aria-live="polite"></div>
+                <div class="procedure-explorer-scroll" id="procedureTableScroll">
+                    <ul id="procedureTables" aria-label="Oracle objects"></ul>
+                    <button type="button" class="procedure-link procedure-show-tables" id="procedureMoreTables" hidden>Show more objects</button>
+                </div>
+            </div>
+            <div class="procedure-explorer-pane" data-explorer-pane="sources" hidden>
+                <label class="sr-only" for="procedureFilter">Filter files</label>
+                <input class="procedure-search" id="procedureFilter" type="search" placeholder="Filter files" autocomplete="off">
+                <div class="procedure-explorer-scroll">
+                    <section aria-labelledby="procedureFilesLabel">
+                        <h3 id="procedureFilesLabel">Open files <span id="procedureFileCount"></span></h3>
+                        <ul id="procedureFiles"></ul>
+                    </section>
+                    <section aria-labelledby="procedureCatalogLabel" id="procedureCatalogSection" hidden>
+                        <h3 id="procedureCatalogLabel">Oracle source files</h3>
+                        <ul id="procedureCatalogFiles"></ul>
+                    </section>
+                </div>
+            </div>
+            <div class="procedure-explorer-pane" data-explorer-pane="routines" hidden>
+                <label class="sr-only" for="procedureRoutineSearch">Filter routines</label>
+                <input class="procedure-search" id="procedureRoutineSearch" type="search" placeholder="Filter routines" autocomplete="off">
+                <div class="procedure-explorer-scroll"><ul id="procedureRoutines" aria-label="Analyzed routines"></ul></div>
+            </div>
+        </aside>
+        <div class="procedure-main">
+            {% if oracle_profiles %}{% include "procedure_map.html" %}{% endif %}
+            <section class="procedure-analysis" id="procedureAnalysis" aria-label="Lineage workspace">
+                <div class="procedure-analysis-bar">
+                    <div class="procedure-result-tabs" role="group" aria-label="Lineage views">
+                        <button type="button" data-procedure-view="tables" aria-pressed="true">Table lineage</button>
+                        <button type="button" data-procedure-view="explain" aria-pressed="false">Lineage explainer</button>
+                        <button type="button" data-procedure-view="routines" aria-pressed="false">Routine flow</button>
+                        <button type="button" data-procedure-view="calls" aria-pressed="false">Call graph</button>
+                        <button type="button" data-procedure-view="diagnostics" aria-pressed="false">Diagnostics</button>
+                    </div>
+                    <div class="procedure-analysis-status">
+                        <span class="procedure-summary" id="procedureSummary">Static analysis</span>
+                        <div id="procedureAlerts"></div>
+                    </div>
+                </div>
+                <div id="procedureResults" class="procedure-result-body" tabindex="-1"></div>
+            </section>
+            <form class="procedure-editor" id="procedureAnalyzeForm" method="post" action="{% url 'procedure_analyze' %}" hidden>
+                {% csrf_token %}
+                <div class="procedure-panel-head procedure-editor-bar">
+                    <h2>PL/SQL source</h2>
+                    <div class="procedure-actions">
+                        <button type="button" class="tool-button" id="procedureNewFile">New file</button>
+                        <button type="button" class="tool-button" id="procedureSaveDrive" title="Save to Drive (Ctrl+S)">Save to Drive</button>
+                        <button type="button" class="tool-button" id="procedureHideSource">Hide source editor</button>
+                    </div>
+                </div>
+                <div class="procedure-editor-tabs" id="procedureEditorTabs" aria-label="Open editors"></div>
+                <div class="procedure-source-meta">
+                    <label for="procedureFileName">File name</label>
+                    <input id="procedureFileName" type="text" maxlength="140" autocomplete="off">
+                    <span id="procedureSourceLocation"></span>
+                    <button type="button" class="tool-button" id="procedureCloseFile">Close file</button>
+                </div>
+                <label class="sr-only" for="procedureSource">PL/SQL source</label>
+                <textarea id="procedureSource" data-line-numbers wrap="off" spellcheck="false"
+                    autocapitalize="off" autocomplete="off" placeholder="Paste a procedure, function, or package body here."></textarea>
+                <div class="procedure-editor-foot">
+                    <span>Oracle PL/SQL</span>
+                    <span id="procedureCursor">Ln 1, Col 1</span>
+                </div>
+            </form>
+        </div>
+    </div>
+    {% if oracle_profiles %}
+    <dialog id="procedureSchemaPicker" aria-labelledby="procedureSchemaTitle"
+        data-url="{% url 'procedure_schemas' %}">
+        <header>
+            <div>
+                <h2 id="procedureSchemaTitle">Choose schemas</h2>
+                <p id="procedureSchemaProfile"></p>
+            </div>
+            <button type="button" class="tool-button" id="procedureReloadSchemas">Reload list</button>
+        </header>
+        <div class="procedure-schema-body">
+            <input type="search" id="procedureSchemaSearch" aria-label="Search schemas" placeholder="Search schemas" autocomplete="off" autofocus>
+            <label class="procedure-system-option" hidden><input id="procedureSystemSchemas" type="checkbox"> Include system schemas <span></span></label>
+            <div class="procedure-selected-heading">
+                <strong id="procedureSchemaCount" aria-live="polite"></strong>
+                <div class="procedure-schema-actions">
+                    <button type="button" class="procedure-link" id="procedureSelectAllSchemas" disabled>Select all</button>
+                    <button type="button" class="procedure-link" id="procedureClearSchemas" disabled>Clear all</button>
+                </div>
+            </div>
+            <div id="procedureSchemaMessage" role="status"></div>
+            <div id="procedureSchemaOptions" role="group" aria-label="Available schemas"></div>
+            <div id="procedureSchemaPaging" hidden>
+                <button type="button" class="tool-button" id="procedureSchemaPrevious">Previous page</button>
+                <span id="procedureSchemaPage" aria-live="polite"></span>
+                <button type="button" class="tool-button" id="procedureSchemaNext">Next page</button>
+            </div>
+            <div id="procedureSchemaTags"></div>
+            <p><strong>Select all</strong> includes every application schema across all pages and opens the database map. System schemas are optional.</p>
+        </div>
+        <footer>
+            <button type="button" class="button button-small button-outline" id="procedureCancelSchemas">Cancel</button>
+            <button type="button" class="button button-small" id="procedureApplySchemas" disabled>Use selection</button>
+        </footer>
+    </dialog>
+    {% endif %}
+</section>
+{% include "drive_picker.html" %}
+<script src="{% static 'sql-line-numbers.js' %}?v=3" defer></script>
+<script src="{% static 'js/vendor/cytoscape.min.js' %}" defer></script>
+<script src="{% static 'procedure-graph-model.js' %}?v=6" defer></script>
+<script src="{% static 'procedure-graph.js' %}?v=5" defer></script>
+<script src="{% static 'procedure-explain.js' %}?v=1" defer></script>
+{% if oracle_profiles %}
+<script src="{% static 'procedure-schemas.js' %}?v=2" defer></script>
+<script src="{% static 'procedure-map.js' %}?v=3" defer></script>
+{% endif %}
+<script src="{% static 'procedure-workbench.js' %}?v=11" defer></script>
+{% endblock %}

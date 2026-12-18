@@ -1,0 +1,117 @@
+{% extends "organization/settings_base.html" %}
+{% load static %}
+
+{% block title %}Oracle connections · Settings · QueryCanvas{% endblock %}
+
+{% block settings_content %}
+<link rel="stylesheet" href="{% static 'oracle-connections.css' %}?v=3">
+<script src="{% static 'oracle-connections.js' %}?v=1" defer></script>
+<section aria-labelledby="oracle-connections-heading">
+    <header class="org-access-heading oracle-workspace-heading">
+        <div>
+            <h2 id="oracle-connections-heading">Oracle connections</h2>
+            <p>Manage the profiles your workflows use and check their connection status.</p>
+        </div>
+        <div class="oracle-actions">
+            {% url 'etl:walkthrough' as walkthrough_url %}
+            {% if walkthrough_url %}
+            <a class="button button-outline button-small" href="{{ walkthrough_url }}">Flow Manager walkthrough</a>
+            {% endif %}
+            <a class="button button-small" href="{% url 'organization:oracle' %}#connection-form">Add connection</a>
+        </div>
+    </header>
+    <div class="oracle-layout{% if connection_form or deleting %} oracle-layout-with-inspector{% endif %}">
+        <section class="org-access-card oracle-profiles-pane" aria-labelledby="oracle-profiles-heading"
+                 data-oracle-status-url="{% url 'organization:oracle_status' %}">
+            <div>
+                <h3 id="oracle-profiles-heading">Profiles</h3>
+                <p class="oracle-pane-note">The worker runs a read-only check. Live reflects the latest successful check.</p>
+            </div>
+            {% if configuration_error %}
+            <p class="oracle-error" role="alert">{{ configuration_error }}</p>
+            {% elif connections %}
+            <div class="oracle-rows">
+                {% for connection in connections %}
+                <article class="oracle-connection" data-profile-name="{{ connection.name }}"{% if editing.name == connection.name or deleting.name == connection.name %} data-selected{% endif %}>
+                    <div>
+                        <h4>{{ connection.name }}</h4>
+                        <p class="oracle-meta">
+                            {% if connection.test_only %}Test environment{% else %}Workflow connection{% endif %}
+                            {% if connection.owned %} · Your profile{% elif not connection.managed %} · Server environment{% endif %}
+                        </p>
+                        {% if connection.test_profile %}<p class="oracle-meta">Test connection {{ connection.test_profile }}</p>{% endif %}
+                    </div>
+                    <div class="oracle-health" aria-live="polite">
+                        <span class="oracle-state" data-state="{{ connection.status }}">
+                            {% if connection.status == 'unknown' %}Not checked{% elif connection.status == 'stale' %}Status expired{% else %}{{ connection.status|capfirst }}{% endif %}
+                        </span>
+                        <span class="oracle-meta" data-oracle-checking{% if not connection.checking or connection.status == 'checking' %} hidden{% endif %}>Checking again…</span>
+                        <time class="oracle-meta" data-oracle-checked{% if connection.checked_at %} datetime="{{ connection.checked_at|date:'c' }}"{% else %} hidden{% endif %}>{{ connection.checked_at|date:"d M Y, H:i T" }}</time>
+                        <p class="oracle-error" data-oracle-error{% if not connection.error %} hidden{% endif %}>{{ connection.error }}</p>
+                    </div>
+                    <div class="oracle-actions">
+                        {% if connection.can_edit %}
+                        <a class="button button-outline button-small" href="?edit={{ connection.name|urlencode }}#connection-form" aria-label="Edit {{ connection.name }}"{% if editing.name == connection.name %} aria-current="true"{% endif %}>Edit</a>
+                        <a class="button button-outline button-small oracle-delete-action" href="?delete={{ connection.name|urlencode }}#connection-form" aria-label="Delete {{ connection.name }}"{% if deleting.name == connection.name %} aria-current="true"{% endif %}>Delete</a>
+                        {% endif %}
+                        <form method="post" action="{% url 'organization:oracle' %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="action" value="check">
+                            <input type="hidden" name="name" value="{{ connection.name }}">
+                            <button type="submit" class="button button-outline button-small" aria-label="Check now for {{ connection.name }}">Check now</button>
+                        </form>
+                    </div>
+                </article>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="org-empty">No Oracle connections are configured.</p>
+            {% endif %}
+        </section>
+
+        {% if deleting %}
+        <section class="org-access-card oracle-inspector oracle-delete-confirm" aria-labelledby="connection-form-heading" id="connection-form" tabindex="-1">
+            <header class="oracle-inspector-heading"><h3 id="connection-form-heading">Delete {{ deleting.name }}</h3></header>
+            {% if delete_blocker %}
+            <p class="oracle-error" role="alert">{{ delete_blocker }}</p>
+            <div class="oracle-actions oracle-form-footer"><a class="button button-outline" href="{% url 'organization:oracle' %}">Back to connections</a></div>
+            {% else %}
+            <p class="oracle-pane-note">Remove this connection and its stored credentials from QueryCanvas?</p>
+            <form method="post" action="{% url 'organization:oracle' %}" class="oracle-actions oracle-form-footer">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="delete">
+                <input type="hidden" name="name" value="{{ deleting.name }}">
+                <input type="hidden" name="confirm" value="1">
+                <button type="submit" class="button button-outline oracle-delete-action">Delete connection</button>
+                <a class="button button-outline" href="{% url 'organization:oracle' %}">Cancel</a>
+            </form>
+            {% endif %}
+        </section>
+        {% elif connection_form %}
+        <section class="org-access-card oracle-inspector" aria-labelledby="connection-form-heading" id="connection-form" tabindex="-1">
+            <header class="oracle-inspector-heading">
+                <h3 id="connection-form-heading">{% if editing %}Edit {{ editing.name }}{% else %}Add an Oracle connection{% endif %}</h3>
+                {% if target_pinned %}<p class="oracle-pane-note">This profile is in use. You can update its password here. Add a new profile to use a different Oracle address or account.</p>{% endif %}
+            </header>
+            <form method="post" action="{% url 'organization:oracle' %}#connection-form" class="org-assignment-form oracle-form">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="save">
+                {% if editing %}<input type="hidden" name="existing" value="{{ editing.name }}">{% endif %}
+                {{ connection_form.non_field_errors }}
+                {% for field in connection_form %}
+                <div class="org-field{% if field.name == 'test_only' %} oracle-toggle{% endif %}{% if field.name == 'routines' or field.name == 'dsn' %} oracle-form-wide{% endif %}">
+                    {% if field.name == 'test_only' %}{{ field }}{{ field.label_tag }}{% else %}{{ field.label_tag }}{{ field }}{% endif %}
+                    {{ field.errors }}
+                    {% if field.help_text %}<small id="{{ field.auto_id }}_helptext">{{ field.help_text }}</small>{% endif %}
+                </div>
+                {% endfor %}
+                <div class="oracle-actions oracle-form-wide oracle-form-footer">
+                    <button type="submit" class="button">Save and check connection</button>
+                    {% if editing %}<a class="button button-outline" href="{% url 'organization:oracle' %}">Cancel</a>{% endif %}
+                </div>
+            </form>
+        </section>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}

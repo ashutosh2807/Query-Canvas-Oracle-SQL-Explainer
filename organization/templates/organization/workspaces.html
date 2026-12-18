@@ -1,0 +1,77 @@
+{% extends "organization/settings_base.html" %}
+
+{% block title %}Workspace access · Settings · QueryCanvas{% endblock %}
+
+{% block settings_content %}
+<section aria-labelledby="workspace-access-heading">
+    <header class="org-access-heading">
+        <div>
+            <h2 id="workspace-access-heading">Workspace access</h2>
+            <p>Administrators can read everyone’s workspace folders. Assigned supervisors can read and download files from their users’ folders.</p>
+        </div>
+        <a class="button button-outline button-small" href="{% url 'drive:index' %}">Open Drive</a>
+    </header>
+
+    <div class="org-access-grid">
+        <section class="org-access-card" aria-labelledby="workspace-supervisor-heading">
+            <h3 id="workspace-supervisor-heading">Assign a supervisor</h3>
+            <form method="post" class="org-assignment-form">
+                {% csrf_token %}
+                {{ workspace_form.non_field_errors }}
+                {% for field in workspace_form %}
+                <div class="org-field">{{ field.label_tag }} {{ field }} {{ field.errors }}</div>
+                {% endfor %}
+                {% if workspace_form.supervisor %}
+                <button type="submit" class="button">Assign supervisor</button>
+                {% else %}
+                <a href="{% url 'organization:workspaces' %}">Return to workspace assignments</a>
+                {% endif %}
+            </form>
+        </section>
+
+        <section class="org-access-card org-access-records" aria-labelledby="workspace-assignment-heading">
+            <header>
+                <h3 id="workspace-assignment-heading">Assigned supervisors</h3>
+                <form method="get" role="search" class="org-filter">
+                    <label for="workspace-search">Find a user or supervisor</label>
+                    <input id="workspace-search" name="q" value="{{ workspace_search }}" type="search" maxlength="150">
+                    <button class="tool-button" type="submit">Search</button>
+                </form>
+            </header>
+            {% if workspace_assignments %}
+            <div class="org-table-scroll" tabindex="0">
+                <table>
+                    <thead><tr><th scope="col">User</th><th scope="col">Supervisor</th><th scope="col">Last updated</th><th scope="col">Access</th></tr></thead>
+                    <tbody>
+                        {% for assignment in workspace_assignments %}
+                        <tr>
+                            <td>{{ assignment.member.get_username }}</td>
+                            <td>{{ assignment.supervisor.get_username }}</td>
+                            <td>{{ assignment.updated_at|date:"d M Y, H:i" }}</td>
+                            <td>
+                                <form method="post">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="member" value="{{ assignment.member.get_username }}">
+                                    <button type="submit" name="action" value="remove" class="tool-button org-revoke"
+                                            aria-label="Remove supervisor for {{ assignment.member.get_username }}">Remove</button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="org-empty">There are no matching assignments.</p>
+            {% endif %}
+            {% if workspace_assignments.has_other_pages %}
+            <nav class="org-pagination" aria-label="Workspace assignment pages">
+                {% if workspace_assignments.has_previous %}<a href="?q={{ workspace_search|urlencode }}&amp;page={{ workspace_assignments.previous_page_number }}">Previous</a>{% endif %}
+                <span>Page {{ workspace_assignments.number }} of {{ workspace_assignments.paginator.num_pages }}</span>
+                {% if workspace_assignments.has_next %}<a href="?q={{ workspace_search|urlencode }}&amp;page={{ workspace_assignments.next_page_number }}">Next</a>{% endif %}
+            </nav>
+            {% endif %}
+        </section>
+    </div>
+</section>
+{% endblock %}
