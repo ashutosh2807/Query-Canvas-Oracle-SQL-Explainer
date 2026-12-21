@@ -335,7 +335,9 @@ END;"""},
 
     def test_package_body_is_saved_and_edited_in_drive_with_original_revision(self):
         root = self.enterContext(TemporaryDirectory())
-        self.enterContext(override_settings(DRIVE_STORAGE_ROOT=root))
+        self.enterContext(override_settings(
+            DRIVE_STORAGE_ROOT=root, DRIVE_RECOVERY_ROOT=self.enterContext(TemporaryDirectory()),
+        ))
         self.client.force_login(self.query_admin)
         created = self.client.post(reverse("drive:entries"), {
             "name": "refresh_jobs.pkb", "kind": "sql", "dialect": "oracle", "content": PACKAGE_BODY,

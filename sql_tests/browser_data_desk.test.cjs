@@ -533,6 +533,77 @@ test("Data Desk imports a SQL tree, retains its output paths, and removes querie
     assert.deepEqual(await preview(), [...planned, `${manualName}.xlsx`].sort());
 });
 
+test("wide import previews and mappings stay bounded and submit selections from every page", {
+    skip: !(user && password && profile && importFixture) && "Enable the isolated import fixture",
+    timeout: 35_000,
+}, async (t) => {
+    const browser = await chromium.launch({ channel: process.env.QUERYCANVAS_BROWSER_CHANNEL || "chrome", headless: true });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.setDefaultTimeout(8000);
+    await page.goto(`${app}/data-desk/`);
+    await page.locator("#username").fill(user);
+    await page.locator("#password").fill(password);
+    await page.locator("form button[type=submit]").click();
+    await page.waitForURL("**/data-desk/");
+    await page.getByLabel("Oracle connection", { exact: true }).selectOption(profile);
+    await page.getByRole("button", { name: "Import data", exact: true }).click();
+    const names = Array.from({length:1000}, (_, i) => "FIELD_" + String(i).padStart(4, "0"));
+    await page.route("**/data-desk/target/", route => route.fulfill({ json: {
+        columns:names.map(name => ({name, data_type:"VARCHAR2", required:false})),
+    } }));
+    const csv = names.join(",") + "\n" + ("x,".repeat(999) + "x\n").repeat(20);
+    await page.getByLabel("Upload data file").setInputFiles({
+        name:"Wide.csv", mimeType:"text/csv", buffer:Buffer.from(csv),
+    });
+    const [preview] = await Promise.all([
+        page.waitForResponse(res => new URL(res.url()).pathname === "/data-desk/preview/"),
+        page.locator("#dataPreview").click(),
+    ]);
+    assert.equal(preview.status(), 200, (await preview.text()).slice(0, 350));
+    assert.deepEqual((await preview.json()).columns, names);
+    await page.locator("#dataPreview:enabled").waitFor();
+    assert.equal(await page.locator("#dataPreviewTable th").first().textContent(), names[0],
+        await page.locator("#dataDeskStatus").textContent());
+    await page.locator("#dataPreviewPages").getByRole("button", {name:"Next columns"}).click();
+    assert.equal(await page.locator("#dataPreviewTable th").first().textContent(), names[50]);
+    await page.locator("#dataTargetTable").fill("TRREPS.IMPORT_WIDE");
+    await page.locator("#dataInspectTable").click();
+    const first = page.getByLabel("Source for " + names[0], {exact:true});
+    await first.waitFor();
+    assert.equal(await page.locator("#dataPreviewTable td").count(), 1000);
+    assert.ok(await page.locator("#dataMapping option").count() <= 50);
+    await first.focus();
+    assert.equal(await first.locator("option").count(), 1001);
+    await first.selectOption("");
+    await page.locator("#dataMappingPages").getByRole("button", {name:"Next columns"}).click();
+    const filter = page.getByLabel("Filter target columns");
+    await filter.fill(names[999]);
+    const last = page.getByLabel("Source for " + names[999], {exact:true});
+    await last.focus();
+    await last.selectOption(names[0]);
+    await filter.fill("");
+    assert.equal(await first.inputValue(), "");
+    await page.setViewportSize({width:390,height:844});
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    page.once("dialog", dialog => dialog.accept());
+    const [response] = await Promise.all([
+        page.waitForResponse(res => new URL(res.url()).pathname === "/data-desk/jobs/" && res.request().method() === "POST"),
+        page.locator("#dataQueueImport").click(),
+    ]);
+    assert.equal(response.status(), 201, await response.text());
+    const job = await response.json();
+    assert.equal(Object.keys(job.config.mapping).length, 999);
+    assert.equal(job.config.mapping[names[999]], names[0]);
+    assert.equal(job.config.mapping[names[500]], names[500]);
+    const row = page.locator(`[data-job-id="${job.id}"]`);
+    await row.getByRole("button", {name:"Cancel",exact:true}).click();
+    await row.getByText("cancelled", {exact:true}).waitFor();
+    assert.deepEqual(errors, []);
+});
+
 test("Data Desk previews a CSV, resets mappings for a new target, and queues the chosen columns", {
     skip: !(user && password && profile && importFixture) && "Enable the isolated import fixture",
     timeout: 30_000,

@@ -292,7 +292,7 @@
         if (!Array.isArray(board?.nodes) || !Array.isArray(board?.edges)) return null;
         const nodes = board.nodes.map((node) => node?.data ? {
             ...node.data, x: node.position?.x ?? node.data.x, y: node.position?.y ?? node.data.y
-        } : node).filter((node) => node?.id && node.label).map((node) => ({
+        } : node).filter((node) => (node?.id || node?.id === 0) && node.label).map((node) => ({
             id: String(node.id), label: String(node.label),
             type: nodeTypes.has(node.type) ? node.type : "NOTE",
             shape: safeShape(node.shape, node.type), detail: String(node.detail || ""),
@@ -389,9 +389,9 @@
                 ? node.parentStepId : steps?.[0]?.id || "";
         }
         const edges = board.edges.map((edge) => edge?.data ? {
-            ...edge.data, from: edge.data.from || edge.data.source, to: edge.data.to || edge.data.target
+            ...edge.data, from: edge.data.from ?? edge.data.source, to: edge.data.to ?? edge.data.target
         } : edge).filter((edge) => edge && ids.has(String(edge.from)) && ids.has(String(edge.to))).map((edge, index) => ({
-            id: String(edge.id || `custom-link-${index}`), from: String(edge.from), to: String(edge.to),
+            id: String(edge.id === 0 ? 0 : edge.id || `custom-link-${index}`), from: String(edge.from), to: String(edge.to),
             label: String(edge.label || ""), detail: String(edge.detail || edge.label || ""),
             type: ["FLOW", "SUBQUERY", "OUTPUT", "RELATIONSHIP", "LINE"].includes(edge.type) ? edge.type : "FLOW",
             cardinality: ["1:1", "1:N", "N:1", "M:N"].includes(edge.cardinality) ? edge.cardinality : "",
@@ -4747,6 +4747,20 @@
         }
     }
 
+    function parseDiagramFile(text) {
+        const board = JSON.parse(text);
+        const graph = normalizeBoardGraph(board);
+        if (!graph) throw new Error("Choose a diagram file that contains nodes and links.");
+        // Draft cleanup can drop orphaned links. A file must open in full before it replaces the canvas.
+        if (graph.nodes.length !== board.nodes.length || new Set(graph.nodes.map(node => node.id)).size !== graph.nodes.length) {
+            throw new Error("Every node needs a label and a unique ID. The current diagram is unchanged.");
+        }
+        if (graph.edges.length !== board.edges.length || new Set(graph.edges.map(edge => edge.id)).size !== graph.edges.length) {
+            throw new Error("Each link must have a unique ID and connect two existing nodes. The current diagram is unchanged.");
+        }
+        return graph;
+    }
+
     async function importCustomBoard(file, openLocal = false) {
         if (!openLocal && !canEditDriveBoard()) return;
         const view = activeView;
@@ -4755,8 +4769,7 @@
         try {
             if (file.size > 16 * 1024 ** 2) throw new Error("Choose a diagram file of 16 MiB or less.");
             const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
-            const graph = normalizeBoardGraph(JSON.parse(text));
-            if (!graph) throw new Error("Choose a board file that contains nodes and links.");
+            const graph = parseDiagramFile(text);
             if (sourceFile !== driveBoardFile || (!openLocal && !canEditDriveBoard())) return;
             if (view !== activeView) {
                 localStorage.setItem(key, stringifyBoardStorage({ format: "querycanvas-board-v2", ...graph }));
@@ -4810,8 +4823,10 @@
 
     function openDriveBoardFile(file) {
         let graph;
-        try { graph = normalizeBoardGraph(JSON.parse(file.content)); } catch (_) { graph = null; }
-        if (!graph) throw new Error("This file does not contain a valid QueryCanvas diagram.");
+        try { graph = parseDiagramFile(file.content); } catch (error) {
+            if (error instanceof SyntaxError) throw new Error("This file does not contain a valid QueryCanvas diagram.");
+            throw error;
+        }
         if (driveBoardDirty && !window.confirm("Open this file and discard the unsaved changes in the current diagram?")) return;
         driveBoard = true;
         driveBoardFile = file;
@@ -5838,7 +5853,7 @@
     });
     document.addEventListener("keydown", (event) => {
         if (!isEditableView() || event.defaultPrevented || event.isComposing) return;
-        const dialogOpen = document.querySelector(".editor-dialog[open]");
+        const dialogOpen = document.querySelector("dialog[open]");
         const target = event.target;
         const editingText = target instanceof Element && (target.isContentEditable || target.closest("input, textarea, select"));
         const key = event.key.toLowerCase();

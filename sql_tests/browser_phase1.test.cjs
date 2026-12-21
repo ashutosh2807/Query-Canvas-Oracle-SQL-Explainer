@@ -175,6 +175,51 @@ test("Canvas images import together and an unreadable selection leaves the board
     assert.deepEqual(await readManualBoard(page), restored);
 });
 
+test("Invalid diagram imports leave the existing canvas intact", async (t) => {
+    const page = await pageFor(t, "/diagram");
+    await importBoard(page, [processNode("keep", 100, 100)]);
+    const before = await readManualBoard(page);
+    const a = processNode("a", 200, 200);
+    const b = processNode("b", 500, 200);
+    const link = { id: "one", from: "a", to: "b" };
+    for (const board of [
+        { nodes: [a, a], edges: [] },
+        { nodes: [a], edges: [link] },
+        { nodes: [a, b], edges: [link, { ...link, from: "b", to: "a" }] },
+        { nodes: [a, null], edges: [] }
+    ]) {
+        const alert = page.waitForEvent("dialog").then(async dialog => {
+            const message = dialog.message();
+            await dialog.accept();
+            return message;
+        });
+        await page.locator("#importFile").setInputFiles({
+            name: "invalid.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(board))
+        });
+        assert.match(await alert, /node|link/i);
+        assert.deepEqual(await readManualBoard(page), before);
+        await nodeFor(page, "keep").waitFor();
+    }
+});
+
+test("Canvas shortcuts stay inactive behind a file picker dialog", async (t) => {
+    const page = await pageFor(t, "/diagram");
+    await importBoard(page, [processNode("keep", 100, 100)]);
+    await nodeFor(page, "keep").click();
+    await page.evaluate(() => {
+        const dialog = document.createElement("dialog");
+        dialog.append(document.createElement("button"));
+        document.body.append(dialog);
+        dialog.showModal();
+    });
+    await page.keyboard.press("Delete");
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("Escape");
+    assert.equal(await nodeFor(page, "keep").count(), 1);
+    await page.keyboard.press("Delete");
+    assert.equal(await nodeFor(page, "keep").count(), 0);
+});
+
 test("Canvas images reject non-images and external references in imported diagrams", async (t) => {
     const page = await pageFor(t, "/diagram");
     await page.locator("#canvasImageFile").setInputFiles({

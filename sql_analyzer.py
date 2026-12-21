@@ -1187,7 +1187,9 @@ def _oracle_lineage_to_report(lineage, *, metadata_requested=False):
                                    **({"catalog_columns": list(relations[target_id]["columns"])}
                                       if relations[target_id].get("columns") else {}))
 
-        steps = [add_node(item["label"], "OPERATION", item.get("detail"), shape="operation")
+        steps = [add_node(item["label"], "OPERATION", item.get("detail"), shape="operation",
+                          **({"column_inputs": input_column_mappings(item["source_columns"])}
+                             if item.get("source_columns") else {}))
                  for item in statement.get("operations") or []]
         if not steps:
             continue

@@ -193,11 +193,16 @@
                         <label>Target table<input id="dataTargetTable" placeholder="SCHEMA.TABLE" autocomplete="off"></label>
                         <button type="button" class="tool-button" id="dataInspectTable">Load target columns</button>
                         <p id="dataMappingHelp">Preview a file and load target columns to map fields.</p>
+                        <div id="dataMappingTools" class="data-desk-actions" hidden>
+                            <input type="search" id="dataMappingFilter" aria-label="Filter target columns" placeholder="Filter target columns">
+                            <div id="dataMappingPages" class="data-desk-actions"></div>
+                        </div>
                         <div id="dataMapping" class="data-mapping"></div>
                     </section>
                 </div>
                 <section class="data-preview" id="dataPreviewPanel" aria-label="Source preview" hidden>
                     <h3 id="dataPreviewCount"></h3>
+                    <div id="dataPreviewPages" class="data-desk-actions"></div>
                     <div class="data-preview-scroll"><table id="dataPreviewTable"></table></div>
                 </section>
                 <footer class="data-desk-actions data-desk-pane-foot">
@@ -226,5 +231,5 @@
 </section>
 {% include "drive_picker.html" %}
 <script src="{% static 'sql-line-numbers.js' %}?v=3" defer></script>
-<script src="{% static 'data-desk.js' %}?v=9" defer></script>
+<script src="{% static 'data-desk.js' %}?v=10" defer></script>
 {% endblock %}

@@ -43,10 +43,16 @@
         if (!step) return null;
         const kind = step.kind || "Statement";
         const location = step.line ? `Line ${step.line}` : "";
-        const caption = showRoutineName && location ? `${kind} · ${location}` : location;
+        const info = step.dynamic_sql;
+        const caption = step.dynamic ? [
+            info?.resolution === "partial" ? "Dynamic · Partial" : "Dynamic SQL",
+            showRoutineName && kind, info?.variants > 1 && `${info.variant}/${info.variants}`,
+            step.line && "L" + step.line
+        ].filter(Boolean).join(" · ") : showRoutineName && location ? `${kind} · ${location}` : location;
         return graph.node(JSON.stringify(["step", routine.id, index]), showRoutineName ? routineName(routine) : kind, "step", lane, {
             routineId: routine.id, stepIndex: index, fileId: routine.file_id, line: step.line, caption,
             writesData: showRoutineName || list(step.writes).length > 0,
+            ...(step.dynamic && { dynamic: true, partial: info?.resolution === "partial" }),
             ...(showRoutineName && compact && { compactLabel: routine.name || routineName(routine) }),
         });
     }
@@ -210,12 +216,47 @@
         return { ...graph.result(), limited, hasCycles: backEdges.size > 0, deepest };
     }
 
+    function branchPath(info, index) {
+        if (info?.branch_path?.length) return info.branch_path;
+        // Older snapshots have one statement per alternative. The offset
+        // identifies a single group even when two execution sites are adjacent.
+        return info?.variants > 1 ? [["legacy-" + (index - info.variant + 1), info.variant]] : [];
+    }
+
     function routineGraph(routine, tables) {
         const graph = diagram(routineName(routine), ["Read tables", "Routine steps", "Written tables"]);
-        let previous = routineNode(graph, routine, "Routine steps", { focus: true });
+        let previous = [routineNode(graph, routine, "Routine steps", { focus: true })];
+        const forks = [];
         list(routine.steps).forEach((step, index) => {
             const operation = stepNode(graph, routine, index, "Routine steps");
-            graph.edge(previous, operation, "Source order", "sequence");
+            const path = branchPath(step.dynamic_sql, index);
+            // Keep common ancestors, including the fork whose branch changes.
+            let shared = 0;
+            while (shared < forks.length && forks[shared].site === path[shared]?.[0]) {
+                const sameBranch = forks[shared].variant === path[shared][1];
+                shared++;
+                if (!sameBranch) break;
+            }
+            // Rejoin completed nested alternatives before switching an outer branch.
+            while (forks.length > shared) previous = forks.pop().exits.concat(previous);
+            const alternatives = [];
+            for (const [level, [site, variant]] of path.entries()) {
+                const fork = forks[level];
+                if (fork?.variant === variant) continue;
+                if (fork) {
+                    fork.exits.push(...previous);
+                    previous = fork.entry;
+                    fork.variant = variant;
+                } else {
+                    forks.push({ site, variant, entry: previous, exits: [] });
+                }
+                alternatives.push(variant);
+            }
+            const label = alternatives.length ? "Alternative " + alternatives.join(".") : "Source order";
+            for (const prior of previous) {
+                graph.edge(prior, operation, label, "sequence");
+            }
+            previous = [operation];
             const sources = rowsForStep(step);
             for (const name of sources) {
                 const filterOnly = list(step.filter_sources).includes(name);
@@ -229,7 +270,6 @@
                 const objectType = tables.get(name)?.object_type;
                 graph.edge(operation, tableNode(graph, name, "Written tables", { objectType, caption: objectType }), "Writes", "write");
             }
-            previous = operation;
         });
         return graph.result();
     }
@@ -245,6 +285,7 @@
         arity: "Argument count mismatch",
         declaration: "Implementation unavailable",
         external: "Definition not loaded",
+        member: "Object or collection method",
         oracle: "Oracle-supplied routine",
     };
 

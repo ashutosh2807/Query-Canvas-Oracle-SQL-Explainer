@@ -98,22 +98,39 @@ window.createDriveVersionHistory = function ({ entry, request, itemEndpoint, onB
             control.setAttribute("aria-pressed", String(control.dataset.version === String(version.id)));
         }
         const title = el("h3", "", `Version ${version.number}`);
+        if (version.available === false) {
+            details.replaceChildren(title, el("p", "drive-version-note", "The saved contents of this version are unavailable."));
+            return;
+        }
+        let previous;
+        try {
+            if (view !== "text") previous = await precedingVersion(version);
+        } catch (error) {
+            if (attempt !== detailRequest || !panel.isConnected) return;
+            details.replaceChildren(title, el("p", "drive-error", error.message),
+                button("Retry", () => show(version, view)), button("Saved text", () => show(version, "text")));
+            return;
+        }
+        if (attempt !== detailRequest || !panel.isConnected) return;
+        const missingPrevious = previous?.available === false;
+        if (missingPrevious) view = "text";
         const controls = el("div", "drive-version-tabs");
         for (const [key, label] of views) {
             const control = button(label, () => {
                 if (key !== view) show(version, key, true);
             });
             control.setAttribute("aria-pressed", String(key === view));
+            control.disabled = missingPrevious && key !== "text";
             controls.append(control);
         }
         const output = el("div", "drive-version-result");
         output.replaceChildren(progress.spinner(view === "text" ? "Opening saved text…" : "Comparing versions…"));
         details.replaceChildren(title, controls, output);
+        if (missingPrevious) controls.after(el("p", "drive-version-note",
+            `Version ${version.number - 1} is unavailable for comparison. Showing the saved text.`));
         if (focusView) controls.querySelector('[aria-pressed="true"]').focus();
         try {
             if (view === "graph") {
-                const previous = await precedingVersion(version);
-                if (attempt !== detailRequest || !panel.isConnected) return;
                 if (!previous) {
                     output.replaceChildren(el("p", "drive-version-note", "This is the earliest available version."));
                     return;
@@ -173,7 +190,7 @@ window.createDriveVersionHistory = function ({ entry, request, itemEndpoint, onB
                 const label = result.page === 1 && index === 0 ? `Version ${version.number} · Current` : `Version ${version.number}`;
                 const control = makeButton("", "drive-version-item", () => show(version));
                 control.dataset.version = version.id;
-                const summary = el("strong", "", label);
+                const summary = el("strong", "", version.available === false ? label + " · Unavailable" : label);
                 const meta = el("span", "", `${version.author || "Author unavailable"} · ${dateFormat.format(new Date(version.created_at))}`);
                 control.append(summary, meta);
                 const row = el("li");

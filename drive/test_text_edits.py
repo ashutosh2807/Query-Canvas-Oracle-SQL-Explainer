@@ -12,6 +12,7 @@ from django.utils import timezone
 from organization.models import EditorPreferences
 
 from .models import Entry, FileVersion, StorageQuota
+from .recovery import recovery_path
 from .services import DriveError, blob_path
 
 
@@ -19,7 +20,9 @@ class DriveTextEditTests(TestCase):
     def setUp(self):
         directory = self.enterContext(TemporaryDirectory())
         self.root = Path(directory)
-        self.enterContext(override_settings(DRIVE_STORAGE_ROOT=self.root))
+        self.enterContext(override_settings(
+            DRIVE_STORAGE_ROOT=self.root, DRIVE_RECOVERY_ROOT=self.enterContext(TemporaryDirectory()),
+        ))
         self.enterContext(patch("drive.views.upload_scanner", return_value=("defender", "scanner")))
         self.scanner = self.enterContext(patch("drive.upload_checks.scan_upload"))
         self.owner = get_user_model().objects.create_user("text-owner")
@@ -78,12 +81,14 @@ class DriveTextEditTests(TestCase):
         self.assertEqual(result.status_code, 201)
         entry = result.json()
         original = Entry.objects.get(pk=entry["id"])
+        recovery_path(original.blob_id).unlink()
         blob_path(original.blob_id).unlink()
 
         unavailable = self.read(entry)
         self.assertEqual(unavailable.status_code, 404)
         self.assertEqual(unavailable.json()["code"], "blob_missing")
         self.assertEqual(self.history(entry).json()["versions"][0]["number"], 1)
+        self.assertFalse(self.history(entry).json()["versions"][0]["available"])
 
         replacement = self.write(entry, "\ufeffSELECT 2 FROM dual\r\n")
         self.assertEqual(replacement.status_code, 200)
@@ -91,7 +96,18 @@ class DriveTextEditTests(TestCase):
         self.assertEqual(self.read(entry).json()["content"], "SELECT 2 FROM dual\r\n")
         self.assertTrue(self.read(entry).json()["utf8_bom"])
         self.assertEqual([v["number"] for v in self.history(entry).json()["versions"]], [2, 1])
+        self.assertEqual([v["available"] for v in self.history(entry).json()["versions"]], [True, False])
         self.assertEqual(self.write(entry, "SELECT 3 FROM dual").status_code, 409)
+
+    def test_truncated_text_does_not_open_as_an_empty_file(self):
+        entry = self.upload("sample.py", b"print('hello')")
+        blob_id = Entry.objects.get(pk=entry["id"]).blob_id
+        recovery_path(blob_id).unlink()
+        blob_path(blob_id).write_bytes(b"")
+        for response in (self.read(entry), self.client.get(reverse("drive:preview", args=[entry["id"]]))):
+            self.assertEqual(response.status_code, 409)
+            self.assertEqual(response.json()["code"], "blob_missing")
+        self.assertFalse(self.history(entry).json()["versions"][0]["available"])
 
     def test_save_preserves_generic_json_type_and_rejects_invalid_json(self):
         entry = self.upload("report.json", b'{"name":"report"}')

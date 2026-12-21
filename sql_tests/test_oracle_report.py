@@ -7,6 +7,29 @@ from sql_analyzer import analyze_sql
 
 
 class OracleReportTests(unittest.TestCase):
+    def test_index_definition_shows_key_inputs_without_a_table_write(self):
+        statement = "CREATE UNIQUE INDEX ix_daily ON hr.events (code, TRUNC(event_time), UPPER(label) DESC);"
+        report = analyze_sql(statement, oracle_schema_lookup=lambda refs: {
+            ("HR", "EVENTS"): ["CODE", "EVENT_TIME", "LABEL", "ID"],
+        })
+        self.assertEqual(report["source_tables"], ["hr.events"])
+        self.assertEqual(report["target_tables"], [])
+        table, index = report["nodes"]
+        self.assertEqual(table["used_columns"], ["CODE", "EVENT_TIME", "LABEL"])
+        self.assertEqual(index["label"], "CREATE UNIQUE INDEX · ix_daily")
+        self.assertEqual([ref["column"] for ref in index["column_inputs"]], table["used_columns"])
+        self.assertIn("TRUNC(event_time)", index["detail"])
+        self.assertIn("UPPER(label) DESC", index["detail"])
+        self.assertEqual([(edge["from"], edge["to"]) for edge in report["edges"]], [(table["id"], index["id"])])
+
+    def test_index_in_script_can_share_a_source_with_a_select(self):
+        report = analyze_sql('CREATE INDEX i ON t ("MixedCase"); SELECT id FROM t')
+        self.assertEqual(report["statement_count"], 2)
+        self.assertEqual(report["source_tables"], ["t"])
+        self.assertEqual(report["table_columns"]["t"], ["id", "MixedCase"])
+        self.assertEqual(report["target_tables"], [])
+        self.assertIn("CREATE INDEX", report["operations"])
+
     def test_join_relationships_use_predicate_endpoints(self):
         report = analyze_sql(
             "SELECT c.id FROM a JOIN b ON a.id = b.a_id JOIN c ON b.id = c.b_id"

@@ -29,14 +29,23 @@
     const catalogState = byId("procedureCatalogState");
     const oracleProfile = byId("procedureOracleProfile");
     const chooseSchemas = byId("procedureChooseSchemas");
+    const chooseContainers = byId("procedureChooseContainers");
+    const selectedContainers = () => window.QueryCanvasProcedureContainers?.selected || [];
     const catalogMode = byId("procedureCatalogMode");
     const schemaPicker = window.QueryCanvasProcedureSchemas;
     const databaseMap = window.QueryCanvasProcedureMap;
     const selectedSchemas = () => window.QueryCanvasProcedureSchemas?.selected || [];
     let preferredMode = new URL(location.href).searchParams.get("mode") === "map" ? "map" : null;
     function defaultMode() {
-        if (catalogMode) catalogMode.value = schemaPicker?.allSelected ? "map"
+        if (!catalogMode) return;
+        const combined = selectedContainers().length > 0;
+        catalogMode.value = combined || schemaPicker?.allSelected ? "map"
             : preferredMode || (schemaPicker?.count > 2 ? "map" : "detail");
+        for (const field of [chooseSchemas, catalogMode, byId("procedureCatalogHint"),
+            ...workspace.querySelectorAll("label[for='procedureChooseSchemas'],label[for='procedureCatalogMode']")]) {
+            field.hidden = combined;
+        }
+        byId("procedureContainerHint").hidden = !combined;
     }
     defaultMode();
     const analysisScope = () => analysis.schemas?.join(", ") || analysis.home_schema;
@@ -107,9 +116,10 @@
         saveDriveButton.textContent = active?.catalog ? "Save copy to Drive" : "Save to Drive";
         analyzeButton.disabled = loading || analyzing || !hasCode;
         if (oracleProfile) {
-            oracleProfile.disabled = chooseSchemas.disabled = loading || analyzing;
+            oracleProfile.disabled = chooseContainers.disabled = chooseSchemas.disabled = loading || analyzing;
             catalogMode.disabled = loading || analyzing;
-            catalogButton.disabled = refreshCatalogButton.disabled = loading || analyzing || !schemaPicker?.count || !!databaseMap?.busy;
+            catalogButton.disabled = refreshCatalogButton.disabled = loading || analyzing ||
+                (!schemaPicker?.count && !selectedContainers().length) || !!databaseMap?.busy;
         }
         openDriveButton.disabled = loading || !drive;
         byId("procedureNewFile").disabled = loading || documents.size >= maxFiles;
@@ -505,6 +515,7 @@
                     && !routine.file_name.toLocaleLowerCase().includes(routineQuery)) continue;
                 const item = element("li");
                 const entry = button(routine.qualified_name, () => selectRoutine(routine), "");
+                entry.dataset.routineId = routine.id;
                 if (routine.id === selectedRoutineId) entry.setAttribute("aria-current", "true");
                 entry.append(element("small", "", `${routine.file_name}:${routine.start_line}`));
                 item.append(entry);
@@ -565,8 +576,8 @@
             const isTable = ref => tablesByName.has(ref.detailId);
             const snapshot = analysis.catalog?.loaded_at;
             const scope = [snapshot ? "Snapshot " + new Date(snapshot).toLocaleString() : "Analyzed workspace",
-                "Static SQL and object definitions only. Execution history is excluded.",
-                snapshot && !analysis.catalog.lineage_version ? "Refresh this older catalog to see branch and column details." : "",
+                "Based on object definitions and SQL reconstructed from source. Execution history is excluded.",
+                snapshot && (analysis.catalog.lineage_version || 0) < 4 ? "Refresh this catalog to include generated PL/SQL blocks and SQL passed through helpers." : "",
                 warningCount ? "Some sources are incomplete. Review Diagnostics." : ""].filter(Boolean).join(" · ");
             explanationWorker = new Worker(workspace.dataset.worker);
             explainer = window.QueryCanvasLineage.create(explanationWorker, {
@@ -575,7 +586,11 @@
                     if (view !== "explain") return;
                     if (isTable(ref)) selectedTable = ref.detailId;
                     if (byRoutine.has(ref.detailId)) selectedRoutineId = ref.detailId;
-                    renderExplorer();
+                    // Changing questions should not rebuild the entire file tree.
+                    const list = isTable(ref) ? tableList : routineList;
+                    const key = isTable(ref) ? "data-table-name" : "data-routine-id";
+                    list.querySelector("[aria-current]")?.removeAttribute("aria-current");
+                    if (ref.detailId) list.querySelector("[" + key + '="' + CSS.escape(ref.detailId) + '"]')?.setAttribute("aria-current", "true");
                 },
                 graphLink:ref => byRoutine.has(ref.detailId) || availableTables.some(t => t.id === ref.detailId),
                 graph:ref => setView(isTable(ref) ? "tables" : "routines")
@@ -623,7 +638,9 @@
             otherLines.delete(undefined);
             for (const callLine of otherLines) actions.append(sourceLink(fileId, fileName, callLine));
         }
-        if (step?.sql && step.text.length <= 100000) actions.append(button("View SQL graph", () => openStatement(step.text)));
+        if (step?.sql && step.text.length <= 100000 && step.dynamic_sql?.resolution !== "partial") {
+            actions.append(button("View SQL graph", () => openStatement(step.text)));
+        }
         if (catalogObject || routine) {
             actions.append(button("Explain lineage", () => setView("explain", catalogObject?.name || routine.id)));
         }
@@ -656,9 +673,10 @@
             if (item.existingRows) inspector.append(element("p", "procedure-inspector-context", "This write also reads existing target rows."));
             if (item.viaSynonyms?.length) inspector.append(element("p", "procedure-inspector-context",
                 "Written through " + item.viaSynonyms.join(", ")));
+            if (step.dynamic) inspector.append(window.QueryCanvasLineage.dynamicEvidence(step,
+                fileId ? line => navigateSource(fileId, line) : null));
             if (step.text) inspector.append(element("pre", "procedure-code", step.text));
             if (step.warning) inspector.append(element("p", "procedure-warning", step.warning));
-            else if (step.dynamic) inspector.append(element("p", "procedure-warning", "SQL extracted from a constant dynamic statement."));
             for (const note of rows(step.notes)) inspector.append(element("p", "procedure-inspector-context", note));
         } else if (call?.resolution === "oracle") {
             inspector.append(element("p", "procedure-inspector-context", "This routine is part of an Oracle-supplied package."));
@@ -837,36 +855,125 @@
         }, { compactEdges: graphView === "tables" });
     }
 
-    function renderDiagnostics(warnings, notes) {
-        if (!warnings.length && !notes.length) {
+    function isExternalImplementation(item) {
+        return item.code === "external_implementation" || item.code === "external_routine" ||
+            (item.code === "procedure_source" && / calls (Java|C) code\. Its internal SQL/.test(item.message));
+    }
+
+    function isAnalysisLimit(item) {
+        // Older cached catalogs used procedure_source for all parser findings.
+        return isExternalImplementation(item) || item.code === "dynamic_sql" ||
+            (item.code === "procedure_source" &&
+                /^(Dynamic SQL is assembled at runtime|Dynamic PL\/SQL block retained as logic)/.test(item.message));
+    }
+
+    function diagnosticLocations(locations) {
+        const links = element("div", "procedure-links");
+        const more = button("", () => append(25));
+        let index = 0;
+        function append(batch) {
+            const end = Math.min(index + batch, locations.length);
+            for (; index < end; index++) {
+                const item = locations[index];
+                const link = sourceLink(item.file_id, item.file_name, item.line);
+                if (index && locations[index - 1].file_id === item.file_id) {
+                    link.setAttribute("aria-label", link.textContent);
+                    link.title = link.textContent;
+                    link.textContent = "Line " + item.line;
+                }
+                links.append(link);
+            }
+            if (index < locations.length) {
+                more.textContent = "Show " + Math.min(25, locations.length - index) + " more";
+                links.append(more);
+            } else more.remove();
+        }
+        append(4);
+        return links;
+    }
+
+    function renderDiagnostics(warnings, limits, notes) {
+        if (!warnings.length && !notes.length && !limits.length) {
             results.append(element("p", "procedure-empty", "The analyzer reported no diagnostics for these sources."));
             return;
         }
+        const controls = element("div", "procedure-diagnostic-controls");
+        const filter = element("select");
+        filter.setAttribute("aria-label", "Diagnostic category");
+        filter.append(new Option("All diagnostics", ""));
+        const search = element("input");
+        search.type = "search";
+        search.placeholder = "Find message, routine or file";
+        search.setAttribute("aria-label", "Filter diagnostics");
+        const count = element("span");
+        count.setAttribute("role", "status");
+        controls.append(filter, search, count);
         const diagnostics = element("div", "procedure-diagnostics");
-        for (const [severity, title, items] of [["warning", "Warnings", warnings], ["info", "Column lineage notes", notes]]) {
-            if (!items.length) continue;
-            const groups = new Map();
-            for (const item of items) {
-                if (!groups.has(item.message)) groups.set(item.message, new Map());
-                groups.get(item.message).set(JSON.stringify([item.file_id, item.line]), item);
+        const categories = [
+            ["warning", "Warnings", warnings.filter(item => item.code !== "call_ambiguous")],
+            ["ambiguous", "Ambiguous calls", warnings.filter(item => item.code === "call_ambiguous"),
+                "Several routines match these calls. Check the argument types at each source line before relying on a dependency."],
+            ["limits", "Analysis limits", limits, [
+                limits.some(item => !isExternalImplementation(item))
+                    ? "The graph shows the tables found in reconstructed SQL. If names depend on runtime input, check the final SQL text in QueryCanvas." : "",
+                limits.some(isExternalImplementation)
+                    ? "For Java or C calls, check the external implementation for database access." : "",
+            ].filter(Boolean).join(" ")],
+            ["info", "Column lineage notes", notes],
+        ].filter(([, , items]) => items.length);
+        for (const [key, title, items] of categories) filter.append(new Option(`${title} (${items.length})`, key));
+
+        function showMatches() {
+            const query = search.value.trim().toLowerCase();
+            diagnostics.replaceChildren();
+            diagnostics.scrollTop = 0;
+            let matches = 0;
+            for (const [key, title, items, hint] of categories) {
+                if (filter.value && filter.value !== key) continue;
+                const groups = new Map();
+                for (const item of items) {
+                    if (query && !`${item.message} ${item.file_name}:${item.line}`.toLowerCase().includes(query)) continue;
+                    if (!groups.has(item.message)) groups.set(item.message, new Map());
+                    groups.get(item.message).set(`${item.file_id}:${item.line}`, item);
+                }
+                if (!groups.size) continue;
+                const section = element("section");
+                const heading = element("h3", "", title);
+                heading.id = `procedureDiagnosticHeading-${key}`;
+                section.setAttribute("aria-labelledby", heading.id);
+                section.dataset.category = key;
+                const list = element("ul");
+                let locations = 0;
+                for (const lines of groups.values()) locations += lines.size;
+                matches += locations;
+                const header = element("header");
+                header.append(heading, element("span", "", countLabel(locations, "location")));
+                section.append(header);
+                if (hint) section.append(element("p", "procedure-diagnostic-hint", hint));
+                section.append(list);
+                const entries = groups.entries();
+                const more = button("Show more messages", showMore);
+                let remaining = groups.size;
+                function showMore() {
+                    for (let n = 0; n < 30 && remaining; n++, remaining--) {
+                        const [message, locations] = entries.next().value;
+                        const row = element("li");
+                        row.append(element("p", "", message), diagnosticLocations([...locations.values()]));
+                        list.append(row);
+                    }
+                    if (remaining) section.append(more);
+                    else more.remove();
+                }
+                showMore();
+                diagnostics.append(section);
             }
-            const section = element("section");
-            const heading = element("h3", "", title);
-            heading.id = `procedureDiagnosticHeading-${severity}`;
-            section.setAttribute("aria-labelledby", heading.id);
-            section.dataset.severity = severity;
-            const list = element("ul");
-            for (const [message, locations] of groups) {
-                const row = element("li");
-                const links = element("div", "procedure-links");
-                for (const item of locations.values()) links.append(sourceLink(item.file_id, item.file_name, item.line));
-                row.append(element("p", "", message), links);
-                list.append(row);
-            }
-            section.append(heading, list);
-            diagnostics.append(section);
+            count.textContent = countLabel(matches, "finding");
+            if (!matches) diagnostics.append(element("p", "procedure-empty", "No matching diagnostics."));
         }
-        results.append(diagnostics);
+        filter.addEventListener("change", showMatches);
+        search.addEventListener("input", showMatches);
+        showMatches();
+        results.append(controls, diagnostics);
     }
 
     function renderResults() {
@@ -879,9 +986,11 @@
         if (!isCurrent()) {
             summary.textContent = analysis ? "Sources changed" : "Static analysis";
             const welcome = element("div", "procedure-start");
-            const ready = schemaPicker?.count > 0;
+            const containers = selectedContainers();
+            const ready = schemaPicker?.count > 0 || containers.length;
             welcome.append(element("h2", "", analysis ? "Refresh table lineage" : "Where does the data come from?"),
                 element("p", "", analysis ? "Analyze the workspace again to refresh lineage after editing the sources."
+                    : containers.length ? "Load one map of all non-system schemas in the selected containers. Search by object name or container.schema.object."
                     : ready ? "Load the selected schemas to explore dependencies, or analyze open PL/SQL files."
                     : oracleProfile ? "Choose Schemas → Select all for a database map. Search for a table, view or synonym and choose Upstream to trace its sources."
                     : "Analyze PL/SQL, then choose a table to follow each write to its inputs and source line."));
@@ -893,7 +1002,7 @@
                         : "Analyze open files to ask what populates a table, trace its sources or see what uses it.";
                 }
                 const actions = element("div", "procedure-actions");
-                if (ready) actions.append(button("Load selected schemas", () => catalogButton.click(), "button button-small"));
+                if (ready) actions.append(button(containers.length ? "Load combined map" : "Load selected schemas", () => catalogButton.click(), "button button-small"));
                 else if (chooseSchemas) actions.append(button("Browse Oracle schemas", () => chooseSchemas.click(), "button button-small"));
                 actions.append(button("Paste PL/SQL", () => showSource(true, true), "button button-small button-outline"));
                 welcome.append(actions);
@@ -903,9 +1012,10 @@
         }
         const counts = analysis.summary;
         const warnings = [];
+        const limits = [];
         const notes = [];
         for (const item of rows(analysis.diagnostics)) {
-            const group = item.severity === "info" ? notes : warnings;
+            const group = isAnalysisLimit(item) ? limits : item.severity === "info" ? notes : warnings;
             group.push(item);
         }
         badge.textContent = analysis.schemas?.length > 1 ? countLabel(analysis.schemas.length, "schema") : analysisScope();
@@ -915,15 +1025,22 @@
             countLabel(counts.tables, "object"), countLabel(counts.statements, "SQL statement")].join(" · ");
         if (analysis.catalog) {
             for (const warning of rows(analysis.catalog.warnings)) results.append(element("p", "procedure-warning", warning));
+            if (databaseMap && rows(analysis.catalog.warnings).some(message => /limit|omitted/i.test(message))) {
+                results.append(button("Load the selected schemas as a database map", () => {
+                    if (catalogButton.disabled) return;
+                    catalogMode.value = preferredMode = "map";
+                    catalogButton.click();
+                }, "tool-button"));
+            }
         }
-        if (view !== "diagnostics" && (warnings.length || notes.length)) {
+        if (view !== "diagnostics" && (warnings.length || limits.length || notes.length)) {
             const label = warnings.length ? `Review ${warnings.length} ${warnings.length === 1 ? "warning" : "warnings"}`
-                : "View column lineage notes";
+                : limits.length ? "View analysis limits" : "View column lineage notes";
             byId("procedureAlerts").append(button(label, () => setView("diagnostics"), "procedure-diagnostic-link"));
         }
         const routinesById = new Map(rows(analysis.routines).map((routine) => [routine.id, routine]));
-        if (view === "diagnostics") renderDiagnostics(warnings, notes);
-        else if (view === "explain") renderExplanation(routinesById, warnings.length);
+        if (view === "diagnostics") renderDiagnostics(warnings, limits, notes);
+        else if (view === "explain") renderExplanation(routinesById, warnings.length + limits.length);
         else renderRelationshipGraph(routinesById);
     }
 
@@ -942,12 +1059,14 @@
     }
 
     async function requestAnalysis(payload) {
-        const schemas = selectedSchemas();
-        if (schemas.length) payload.schemas = schemas;
         const fromOracle = Object.hasOwn(payload, "oracle_profile");
+        const containers = fromOracle ? selectedContainers() : [];
+        const schemas = containers.length ? [] : selectedSchemas();
+        if (containers.length) payload.containers = containers;
+        else if (schemas.length) payload.schemas = schemas;
         if (fromOracle && catalogMode.value === "map") {
             if (!databaseMap) return announce("The map could not load. Refresh the page and try again.", true);
-            if (!schemas.length || databaseMap.busy) return;
+            if ((!schemas.length && !containers.length) || databaseMap.busy) return;
             if (getDocument()?.catalog) activateDocument(documents.keys().next().value);
             catalogFiles.clear();
             clearExplanation();
@@ -959,7 +1078,7 @@
             renderResults();
             announce("");
             if (!form.hidden) showSource(false);
-            databaseMap.open({...payload, include_system: schemaPicker.includeSystem}, csrf, setControls,
+            databaseMap.open({...payload, schemas, include_system: !containers.length && schemaPicker.includeSystem}, csrf, setControls,
                 openStatement, view === "explain");
             return;
         }
@@ -1007,6 +1126,9 @@
                 const catalog = data.catalog || {};
                 const timestamp = catalog.loaded_at ? new Date(catalog.loaded_at).toLocaleString() : "";
                 catalogState.textContent = `${catalog.cached ? "Cached snapshot" : "Oracle snapshot"}${timestamp ? ` · ${timestamp}` : ""}`;
+                if (catalog.cached && (catalog.lineage_version || 0) < 4) {
+                    catalogState.textContent += " · Refresh to include generated PL/SQL blocks and SQL passed through helpers.";
+                }
                 catalogState.hidden = false;
                 const location = catalog.cached ? "Loaded from cache" : "Loaded from Oracle";
                 const coverage = data.summary.files || availableTables.length
@@ -1085,6 +1207,7 @@
     }
     oracleProfile?.addEventListener("change", changeScope);
     chooseSchemas?.addEventListener("change", changeScope);
+    chooseContainers?.addEventListener("change", changeScope);
     catalogMode?.addEventListener("change", () => {
         preferredMode = catalogMode.value;
         databaseMap?.close();

@@ -1,6 +1,85 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { LineageMap } = require("../static/procedure-map-worker.js");
+const { queryLineage } = require("../static/procedure-explain-engine.js");
+
+test("a partial generated writer is searchable and carries its missing inputs into the explainer", () => {
+    const map = new LineageMap(["REPORTS"]);
+    const writer = ["REPORTS", "LOAD · INSERT (line 7)", "STATEMENT"];
+    const info = {resolution:"partial", unresolved:["P_OWNER"], lines:[4, 5]};
+    map.add({
+        edges:[[...writer, "REPORTS", "TOTAL", "TABLE", "Writes"]],
+        statements:[["REPORTS", writer[1], {kind:"INSERT", line:7, dynamic:true, dynamic_sql:info}]],
+    });
+    const [match] = map.search({term:"dynamic sql"}).items;
+    assert.equal(match.dynamicLabel, "Dynamic SQL · INSERT · Partial");
+    const id = map.search({term:"reports.total"}).items[0].id;
+    const [answer] = queryLineage(map, {id, question:"writers"}).items;
+    assert.deepEqual(answer.evidence.dynamic_sql, info);
+    assert.match(answer.explanation, /No table input could be confirmed/);
+});
+
+test("a high-degree writer sends paged evidence and does not disturb the visible canvas", () => {
+    const map = new LineageMap(["REPORTS"]);
+    const writer = ["REPORTS","LOAD · INSERT (line 1)","STATEMENT"];
+    const total = 10000;
+    map.add({edges:[...Array.from({length:total},(_,i)=>["REPORTS","T"+i,"TABLE",...writer,"Reads"]),
+        [...writer,"REPORTS","TOTAL","TABLE","Writes"],
+        ["REPORTS","CLEAR · DELETE (line 2)","STATEMENT","REPORTS","TOTAL","TABLE","Deletes"],
+        ["REPORTS","FK_ONLY","TABLE","REPORTS","TOTAL","TABLE","Foreign key"]]});
+    const id = map.search({term:"reports.total"}).items[0].id;
+    const first = map.search({term:"reports.t0"}).items[0].id;
+    const scene = map.layout("up",first);
+    const results = queryLineage(map,{id,question:"writers"});
+    const [write,change] = results.items;
+    assert.equal(results.total,2);
+    assert.equal(change.otherChange,true);
+    assert.equal(write.inputs.total,total);
+    assert.equal(write.inputs.items.length,12);
+    assert.ok(JSON.stringify(results).length < 5000);
+    const last = queryLineage(map,{id:write.node.id,links:"inputs",offset:9996});
+    assert.equal(last.items.length,4);
+    assert.equal(last.items.at(-1).name,"T9999");
+    const sources = queryLineage(map,{id,question:"origins",offset:9992});
+    assert.equal(sources.total,total);
+    assert.equal(sources.items.length,8);
+    assert.deepEqual(sources.items.at(-1).path.map(n => n.name),["T9999",writer[1],"TOTAL"]);
+    assert.equal(map.origins().focus,first);
+    assert.equal(map.scene.focus,first);
+    assert.equal(scene.count,1);
+    map.add({edges:[["EXT","NEW","TABLE",...writer,"Reads"]]});
+    assert.equal(queryLineage(map,{id,question:"origins"}).total,total+1);
+});
+
+test("deep branching traces preserve the correct ends, page results and stop at cycles", () => {
+    const map = new LineageMap(["A"]);
+    const count = 5000;
+    for (let base = 0; base < count; base += 100) {
+        const edges = [];
+        for (let i=base; i<base+100; i++) {
+            const step = ["A","P · UPDATE (line " + (i+1) + ")","STATEMENT"];
+            edges.push(["A","T"+i,"TABLE",...step,"Reads"], [...step,"A","T"+(i+1),"TABLE","Writes"],
+                ["A","T"+(i+1),"TABLE",...step,"Existing rows"],
+                ["A","P","PROCEDURE",...step,"Contains"]);
+        }
+        map.add({edges});
+    }
+    map.add({edges:[["A","T5000","TABLE","A","P · UPDATE (line 2)","STATEMENT","Reads"]]});
+    const id = map.search({term:"a.t5000",kind:"TABLE"}).items[0].id;
+    const roots = queryLineage(map,{id,question:"origins"});
+    assert.equal(roots.total,1);
+    assert.equal(roots.cycle,true);
+    assert.equal(roots.items[0].distance,2*count);
+    const root = roots.items[0].node;
+    const used = queryLineage(map,{id:root.id,question:"impact",offset:count-8});
+    assert.equal(used.total,count+1);
+    assert.equal(used.cycle,true);
+    const last = used.items.at(-1);
+    assert.equal(last.node.id,id);
+    assert.equal(last.path.length,12);
+    assert.equal(last.omitted,2*count+1-12);
+    assert.deepEqual(last.path,roots.items[0].path);
+});
 
 test("connects owners across pages, tracks statement-specific data flow and preserves distinct object types", () => {
     const map = new LineageMap(["A", "B"]);

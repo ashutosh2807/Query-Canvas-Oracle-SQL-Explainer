@@ -78,6 +78,19 @@ _MVIEW_SQL = """
     WHERE owner = :owner AND query_len <= :max_length
     ORDER BY mview_name
 """
+_COLUMNS_SQL = """
+    SELECT table_name, column_name
+    FROM SYS.ALL_TAB_COLUMNS
+    WHERE owner = :owner AND table_name IN ({names}) AND column_id IS NOT NULL
+    ORDER BY table_name, column_id
+"""
+_TYPE_METHODS_SQL = """
+    SELECT t.type_name, t.supertype_owner, t.supertype_name, r.method_name,
+           r.result_type_owner, r.result_type_name
+    FROM SYS.ALL_TYPES t
+    LEFT JOIN SYS.ALL_METHOD_RESULTS r ON r.owner = t.owner AND r.type_name = t.type_name
+    WHERE t.owner = :owner AND t.typecode = 'OBJECT'
+"""
 _EXTENSIONS = {"PACKAGE": ".pks", "PACKAGE BODY": ".pkb", "PROCEDURE": ".prc", "FUNCTION": ".fnc"}
 _MAX_OBJECTS = 256
 _MAX_OBJECT_BYTES = 1024 ** 2
@@ -89,6 +102,7 @@ _MAX_SCHEMAS = 65536
 _MAX_SYNONYMS = 16384
 _MAX_RELATIONS = 4096
 _MAX_DEPENDENCIES = 8192
+_MAX_TYPE_METHODS = 4096
 _MAX_DEFINITIONS = 512
 _MAX_DEFINITION_BYTES = 100_000
 _MAX_DEFINITIONS_BYTES = 4 * 1024 ** 2
@@ -140,6 +154,24 @@ def _catalog_rows(session, statement, binds, deadline, limit, warnings, errors, 
     except OracleOperationError as error:
         _record_error(warnings, errors, label, error)
     return rows
+
+
+def read_procedure_columns(session, owner, names, *, deadline=None, limit=4096):
+    """Read ordered visible fields in a bounded batch. Never use part of a table."""
+    selected = list(dict.fromkeys(names))[:128]
+    if not selected or limit <= 0:
+        return {}
+    params = {f"t{i}": name for i, name in enumerate(selected)}
+    sql = _COLUMNS_SQL.format(names=", ".join(":" + key for key in params))
+    warnings = []
+    rows = _catalog_rows(session, sql, {"owner": owner, **params}, deadline or monotonic() + 3,
+                         limit, warnings, [], "procedure column", call_limit_ms=3000)
+    result = {}
+    for table, field in rows:
+        result.setdefault(table, []).append(field)
+    if rows and warnings:
+        result.pop(rows[-1][0], None)
+    return result
 
 
 def _visible_schemas(session):
@@ -269,6 +301,7 @@ def load_oracle_procedure_catalog(profile_name, owner, *, profile=None):
         raise OracleConfigurationError("Choose at least one Oracle schema.")
     owners = list(dict.fromkeys(owners))
     files, objects, dependencies, definitions = [], [], [], []
+    columns, type_methods = {}, {}
     warnings, errors = [], []
     present = set()
     with _open_profile(profile, probe=True) as session:
@@ -311,6 +344,32 @@ def load_oracle_procedure_catalog(profile_name, owner, *, profile=None):
         before_aliases = len(warnings)
         synonyms = _synonyms(session, owners, bool(files or objects or dependencies or definitions),
                              deadline, warnings, errors)
+        if scoped and files:
+            # Enrich small catalogs in batches. The map retrieves metadata for
+            # individual statements on demand, including in very large schemas.
+            remaining = 4096
+            candidates = {}
+            for schema, table, kind in objects:
+                if kind != "SYNONYM":
+                    candidates.setdefault(schema, []).append(table)
+            for schema, tables in candidates.items():
+                if not remaining or monotonic() >= deadline:
+                    break
+                fields = read_procedure_columns(session, schema, tables, deadline=deadline, limit=remaining)
+                columns[schema] = fields
+                remaining -= sum(map(len, fields.values()))
+            # A truncated set could make overloaded methods look unique.
+            # Use the catalog only for owners whose metadata arrived in full.
+            remaining = _MAX_TYPE_METHODS
+            for schema in dict.fromkeys(file["owner"] for file in files):
+                if not remaining or monotonic() >= deadline:
+                    break
+                notes = []
+                rows = _catalog_rows(session, _TYPE_METHODS_SQL, {"owner": schema}, deadline, remaining,
+                                     notes, [], "object method", call_limit_ms=3000)
+                remaining -= len(rows)
+                if not notes:
+                    type_methods[schema] = rows
 
     if before_aliases == len(warnings):
         present.update(alias[1] if alias[4] == "PUBLIC" else alias[4] for alias in synonyms)
@@ -318,5 +377,5 @@ def load_oracle_procedure_catalog(profile_name, owner, *, profile=None):
             if name not in present:
                 warnings.append(f"No {name} routines or data objects were visible to this Oracle connection.")
 
-    return {"files": files, "warnings": warnings, "synonyms": synonyms, "objects": objects,
-            "dependencies": dependencies, "definitions": definitions, "errors": errors}
+    return {"files": files, "warnings": warnings, "synonyms": synonyms, "objects": objects, "columns": columns,
+            "dependencies": dependencies, "definitions": definitions, "type_methods": type_methods, "errors": errors}

@@ -6,6 +6,94 @@ from oracle_procedure_parser import parse_procedure_source
 
 
 class ProcedureWriteLineageTests(TestCase):
+    def test_chained_methods_and_package_collections_do_not_resolve_to_routines(self):
+        report = analyze_procedure_workspace([
+            {"name":"cache.pkb", "source": """PACKAGE BODY cache IS
+                FUNCTION get_number(p NUMBER) RETURN NUMBER IS BEGIN RETURN p; END;
+                PROCEDURE clear IS BEGIN objects.delete; HTP.PRINT(objects.get(1).get_number()); END;
+            END;"""},
+            {"name":"cache.pks", "source":"PACKAGE cache IS objects object_list; END;"},
+        ])
+        calls = next(r["calls"] for r in report["routines"] if r["name"] == "CLEAR")
+        self.assertEqual({call["name"]:call["resolution"] for call in calls}, {
+            "OBJECTS.DELETE": "member", "HTP.PRINT": "oracle", "OBJECTS.GET": "member", "GET_NUMBER": "member"})
+        self.assertFalse(report["diagnostics"])
+
+    def test_cursor_inputs_are_not_inferred_from_ambiguous_or_shadowed_rows(self):
+        report = analyze_procedure_workspace([{"name":"load.sql", "source": """
+        PACKAGE BODY p AS
+          PROCEDURE put(r master%rowtype) IS BEGIN INSERT INTO job(name) VALUES(r.name); END;
+          PROCEDURE run IS BEGIN
+            FOR r IN (SELECT * FROM master) LOOP
+              FOR r IN (SELECT * FROM second_source) LOOP put(r); END LOOP;
+            END LOOP;
+            FOR r IN (SELECT * FROM master JOIN other USING(id)) LOOP put(r); END LOOP;
+          END;
+        END;"""}])
+        self.assertEqual(report["routines"][0]["reads"], [])
+
+    def test_oracle_columns_expand_stars_and_pair_implicit_targets_in_the_correct_schema(self):
+        report = analyze_procedure_workspace([{"name":"p.sql", "owner":"B", "source": """
+        PROCEDURE copy_row AS BEGIN
+          SELECT * FROM src;
+          INSERT INTO dest VALUES (1,2);
+          INSERT INTO dest VALUES (1);
+        END;"""}], schemas=["A", "B"], catalog_columns={
+            "A": {"SRC":["NOT_THIS_FIELD"]}, "B":{"SRC":["Z", "AMOUNT"], "DEST":["Z_ID", "AMOUNT"]}})
+        read, complete, mismatch = report["routines"][0]["steps"]
+        self.assertEqual([f["output"] for f in read["column_lineage"]], ["Z", "AMOUNT"])
+        assignments = complete["write_details"][0]["assignments"]
+        self.assertEqual([a["column"] for a in assignments], ["Z_ID", "AMOUNT"])
+        self.assertEqual(mismatch["write_details"][0]["assignments"][0]["column"], "")
+
+    def test_supplied_packages_and_local_methods_are_not_missing_procedures(self):
+        report = analyze_procedure_workspace([{"name":"p.sql", "source": """
+        PROCEDURE p(payload CLOB, doc JSON_TYPE) AS BEGIN
+          DBMS_LOB.TRIM(payload, 0);
+          doc.reset();
+          RAISE_APPLICATION_ERROR(-20001, 'No data');
+          unknown_pkg.work();
+        END;"""}])
+        self.assertEqual([call["resolution"] for call in report["routines"][0]["calls"]],
+                         ["oracle", "member", "oracle", "external"])
+        self.assertEqual(len(report["diagnostics"]), 1)
+
+    def test_positional_binds_and_record_attributes_are_not_missing_tables(self):
+        result = analyze_oracle_sql(
+            "SELECT s.src, ':2' AS msg, :12 AS offset_value FROM dual WHERE s.src_len > :1",
+            plsql_variables={"S"},
+        )
+        self.assertTrue(result["success"], result.get("error"))
+        self.assertEqual(result["bind_variables"], [":1", ":12"])
+        self.assertFalse(result["warnings"])
+        self.assertEqual(result["column_lineage"][0]["base_sources"][0]["kind"], "plsql_variable")
+        shadow = analyze_oracle_sql("SELECT s.id FROM samples s", plsql_variables={"S"})
+        self.assertEqual(shadow["column_lineage"][0]["base_sources"][0]["label"], "samples.id")
+
+    def test_cursor_record_passed_between_routines_is_evidence_for_values(self):
+        report = analyze_procedure_workspace([{"name":"load.sql", "source": """
+        PACKAGE BODY loads AS
+          PROCEDURE save_row(p_row IN master%ROWTYPE) IS BEGIN
+            INSERT INTO results (id, amount, note) VALUES (p_row.id, NVL(p_row.amount, 0), 'p_row.other');
+          END;
+          PROCEDURE pass_row(item master%ROWTYPE) IS BEGIN save_row(p_row => item); END;
+          PROCEDURE run_job IS BEGIN
+            FOR r IN (SELECT * FROM master WHERE active=1) LOOP
+              pass_row(r);
+            END LOOP;
+          END;
+          PROCEDURE no_caller(p_row master%ROWTYPE) IS BEGIN
+            INSERT INTO other_results(id) VALUES (p_row.id);
+          END;
+        END;"""}])
+        save, relay, run, other = report["routines"]
+        insert = save["steps"][0]
+        self.assertEqual(insert["source_tables"], ["MASTER"])
+        self.assertEqual(insert["record_inputs"][0]["lines"], [8, 9, 6])
+        fields = insert["write_details"][0]["assignments"]
+        self.assertEqual([f["sources"] for f in fields], [["MASTER.ID"], ["MASTER.AMOUNT"], []])
+        self.assertEqual(other["steps"][0]["source_tables"], [])
+
     def test_write_evidence_distinguishes_value_columns_from_filters_and_conditions(self):
         report = analyze_procedure_workspace([{"name": "cash.sql", "source": """
 PROCEDURE update_cash(p_repdt DATE) AS BEGIN

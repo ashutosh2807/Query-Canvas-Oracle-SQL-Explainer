@@ -59,10 +59,22 @@
 .le-body details { margin-block: 7px; }
 .le-body summary { cursor: pointer; color: var(--procedure-accent); font-size: 12px; }
 .le-evidence { margin-top: 8px; min-width: 0; }
+.le-dynamic {
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px;
+    margin-block: 10px; padding: 9px 10px; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere;
+    background: var(--surface-soft); border-inline-start: 3px solid var(--procedure-accent); border-radius: 4px;
+}
+.le-dynamic-heading, .le-dynamic-lines { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.le-dynamic code { font: 12px/1.5 var(--workspace-code); white-space: pre-wrap; }
+.le-dynamic summary { cursor: pointer; color: var(--procedure-accent); }
+.le-dynamic[data-partial="true"] { border-color: #cf9427; }
+.le-dynamic[data-partial="true"] .le-action {
+    color: color-mix(in srgb, #cf9427 52%, var(--ink)); background: color-mix(in srgb, #cf9427 12%, var(--surface));
+}
 .le-conditions, .le-branch {
     border-inline-start: 2px solid var(--line); padding-inline-start: 12px; margin-block: 10px; font-size: 12px;
 }
-.le-conditions > div { display: flex; align-items: baseline; gap: 8px; }
+.le-conditions > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
 .le-conditions > div > :first-child { flex-shrink: 0; color: var(--muted); }
 .le-conditions code, .le-columns code, .le-fields { font: 12px/1.5 var(--workspace-code); }
 .le-branch .procedure-code { margin-block: 5px; max-height: 135px; }

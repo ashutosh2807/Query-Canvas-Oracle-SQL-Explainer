@@ -18,7 +18,9 @@ class DriveDeletionTests(TestCase):
     def setUp(self):
         storage = TemporaryDirectory()
         self.addCleanup(storage.cleanup)
-        self.enterContext(override_settings(DRIVE_STORAGE_ROOT=Path(storage.name)))
+        self.enterContext(override_settings(
+            DRIVE_STORAGE_ROOT=Path(storage.name), DRIVE_RECOVERY_ROOT=self.enterContext(TemporaryDirectory()),
+        ))
         users = get_user_model()
         self.owner = users.objects.create_user("deletion-owner")
         self.reviewer = users.objects.create_user("deletion-reviewer")

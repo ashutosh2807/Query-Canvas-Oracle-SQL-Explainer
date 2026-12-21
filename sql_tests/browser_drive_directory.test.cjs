@@ -220,10 +220,11 @@ test("copy destination identifies folders with the same name", { timeout: 75000 
     await createEntry(page, { name: "Report.sql", kind: "sql", content: "SELECT 1" });
 
     // Present the historical root duplicates that predate Drive-wide name checks.
-    await page.route("**/drive/api/entries/", async (route) => {
+    await page.route((url) => url.pathname === "/drive/api/entries/" && !url.searchParams.has("folder"), async (route) => {
         const response = await route.fetch();
         const listing = await response.json();
-        listing.entries.find((entry) => entry.id === second.id).name = first.name;
+        listing.entries.find((entry) => entry.id === first.id).section = "query";
+        Object.assign(listing.entries.find((entry) => entry.id === second.id), { name: first.name, section: "designer" });
         await route.fulfill({ response, json: listing });
     });
     await page.reload();

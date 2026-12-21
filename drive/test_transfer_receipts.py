@@ -18,7 +18,9 @@ from .models import Entry, StorageQuota, TransferReceipt
 class TransferReceiptTests(TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
-        self.enterContext(override_settings(DRIVE_STORAGE_ROOT=self.root))
+        self.enterContext(override_settings(
+            DRIVE_STORAGE_ROOT=self.root, DRIVE_RECOVERY_ROOT=self.enterContext(TemporaryDirectory()),
+        ))
         self.owner = get_user_model().objects.create_user("transfer-owner")
         self.client.force_login(self.owner)
         self.token = uuid.uuid4()
@@ -116,7 +118,9 @@ class ConcurrentTransferReceiptTests(TransactionTestCase):
     @patch("drive.upload_checks.scan_upload")
     def test_two_upload_requests_for_one_token_publish_only_once(self, scan, _scanner):
         root = Path(self.enterContext(TemporaryDirectory()))
-        self.enterContext(override_settings(DRIVE_STORAGE_ROOT=root))
+        self.enterContext(override_settings(
+            DRIVE_STORAGE_ROOT=root, DRIVE_RECOVERY_ROOT=self.enterContext(TemporaryDirectory()),
+        ))
         owner = get_user_model().objects.create_user("concurrent-transfer-owner")
         self.client.force_login(owner)
         other = Client()

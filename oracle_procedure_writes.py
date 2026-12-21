@@ -10,7 +10,7 @@ import sqlglot
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
 
-from oracle_model import _PROJECTION_INPUT_KINDS
+from oracle_model import OracleLineageDialect, _PROJECTION_INPUT_KINDS, _oracle_identifier
 
 
 _MAX_ASSIGNMENTS = 128
@@ -147,7 +147,7 @@ def _condition(tree, action, when):
     return "\n".join(parts)
 
 
-def _assignments(action, notes):
+def _assignments(action, notes, column_lookup):
     if isinstance(action, exp.Update):
         for pair in action.expressions:
             if isinstance(pair, exp.EQ) and isinstance(pair.this, exp.Column):
@@ -176,6 +176,15 @@ def _assignments(action, notes):
     elif not targets:
         if isinstance(action, exp.Create):
             targets = [field.args.get("alias") or field for field in columns]
+        elif column_lookup and isinstance(action.this, exp.Table) and not action.this.catalog:
+            table = action.this
+            key = _oracle_identifier(table.args.get("db")), _oracle_identifier(table.this)
+            names = column_lookup(key) if key[1] and "@" not in key[1] else None
+            if names and len(names) == len(columns):
+                targets = [exp.to_identifier(name, quoted=name != name.upper()) for name in names]
+                notes.append("Target names follow the visible Oracle column order.")
+            else:
+                notes.append("The INSERT omits its column list. Values appear in SQL order.")
         else:
             notes.append("The INSERT omits its column list. Values appear in SQL order.")
     for index, field in enumerate(columns):
@@ -183,10 +192,10 @@ def _assignments(action, notes):
         yield target, field.unalias(), index if query else None
 
 
-def write_details(sql, *, analysis=None, summary_only=False, plsql_variables=()):
+def write_details(sql, *, analysis=None, summary_only=False, plsql_variables=(), record_inputs=(), column_lookup=None):
     """Describe explicit write branches. Keep table lineage on unsupported syntax."""
     try:
-        tree = sqlglot.parse_one(sql, read="oracle")
+        tree = sqlglot.parse_one(sql, read=OracleLineageDialect)
         if isinstance(tree, exp.Merge):
             branches = [(when, when.args["then"]) for when in tree.args["whens"].expressions]
         elif isinstance(tree, (exp.Delete, exp.Insert, exp.Update)) or (
@@ -196,6 +205,8 @@ def write_details(sql, *, analysis=None, summary_only=False, plsql_variables=())
         else:
             return []
         values = _Values(tree, analysis, plsql_variables) if not summary_only and analysis else None
+        if values:
+            values.tables.update((item["variable"], item["table"]) for item in record_inputs)
         results = []
         for when, action in branches:
             if not isinstance(action, (exp.Insert, exp.Update, exp.Delete, exp.Create)):
@@ -203,7 +214,7 @@ def write_details(sql, *, analysis=None, summary_only=False, plsql_variables=())
             kind = "CREATE " + tree.kind if isinstance(action, exp.Create) else action.key.upper()
             branch = ("Matched" if when.args["matched"] else "Not matched") if when is not None else ""
             notes, assignments = [], []
-            for target, value, index in _assignments(action, notes):
+            for target, value, index in _assignments(action, notes, column_lookup):
                 if len(assignments) >= _MAX_ASSIGNMENTS:
                     notes.append(f"Showing the first {_MAX_ASSIGNMENTS} assignments.")
                     break

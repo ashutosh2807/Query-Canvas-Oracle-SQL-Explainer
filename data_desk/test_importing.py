@@ -23,6 +23,7 @@ class ImportingTests(TestCase):
             ("AMOUNT", "NUMBER", "N", 7, 2, 0, None, 22, "N", 0, "NO", "AL32UTF8"),
         ]
         self.writer.getbatcherrors.return_value = []
+        self.writer.rowcount = 2
         self.config = {"table": '"Ledger".STAGING', "mapping": {"ACCOUNT": "ID", "AMOUNT": "Value"}, "delimiter": "|"}
 
     def test_preview_keeps_string_codes_duplicate_headings_and_custom_enclosure(self):
@@ -75,6 +76,7 @@ class ImportingTests(TestCase):
         self.session.rollback.assert_called_once()
 
     def test_cancellation_at_commit_checkpoint_rolls_back_inserted_batches(self):
+        self.writer.rowcount = 1
         self.path.write_text("ID|Value\n0007|12\n", encoding="utf-8")
 
         def cancel(done, total, message):
@@ -94,6 +96,30 @@ class ImportingTests(TestCase):
             run_import(self.session, self.path, "sample.csv", self.config, lambda *_: None)
         self.session.commit.assert_not_called()
         self.session.rollback.assert_called_once()
+
+    def test_partial_array_insert_is_never_committed_as_a_complete_import(self):
+        self.path.write_text("ID|Value\n0007|12\n0008|2\n", encoding="utf-8")
+        self.writer.rowcount = 1
+        with self.assertRaisesRegex(ValueError, "1 of 2"):
+            run_import(self.session, self.path, "sample.csv", self.config, lambda *_: None)
+        self.session.commit.assert_not_called()
+        self.session.rollback.assert_called_once()
+
+    def test_headerless_excel_includes_columns_that_start_after_the_first_row(self):
+        from openpyxl import Workbook
+
+        book = Workbook()
+        book.active.append(["0007", None])
+        book.active.append(["0008", 2])
+        with self.path.open("wb") as stream:
+            book.save(stream)
+        config = {"headers": False, "table": "STAGING", "mapping": {"ACCOUNT": "Column 1"}}
+        preview = preview_source(self.path, "sample.xlsx", config)
+        self.assertEqual(preview["columns"], ["Column 1", "Column 2"])
+        self.assertEqual(preview["rows"], [["0007", None], ["0008", 2]])
+        self.assertEqual(run_import(self.session, self.path, "sample.xlsx",
+                                    {**config, "source_columns": preview["columns"]}, lambda *_: None), 2)
+        self.assertEqual(self.writer.executemany.call_args.args[1], [("0007",), ("0008",)])
 
     def test_rejects_target_sql_and_disguised_xlsx(self):
         with self.assertRaises(ValueError):

@@ -1,7 +1,12 @@
+.procedure-workbench-page { --workspace-gutter: 12px; }
+@media (min-width: 1024px) {
+    .procedure-workbench-page { --workspace-header-height: 54px; }
+}
 .procedure-workbench {
-    display: grid;
-    gap: 10px;
-    padding: 15px var(--workspace-gutter) 24px;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    background: var(--surface);
     color: var(--ink);
     --procedure-accent: color-mix(in srgb, var(--blue) 80%, var(--ink));
 }
@@ -17,10 +22,14 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px 24px;
+    gap: 6px 14px;
+    padding: 7px var(--workspace-gutter);
+    background: var(--surface-soft);
+    border-bottom: 1px solid var(--line);
 }
 .procedure-workspace-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
-.procedure-header h1 { color: var(--ink); font-size: clamp(20px, 2.5vw, 26px); letter-spacing: -.035em; }
+.procedure-header h1 { color: var(--ink); font-size: 20px; letter-spacing: -.035em; }
+.procedure-header .button { min-height: 32px; padding: 6px 10px; border-radius: 6px; font-size: 12px; }
 .procedure-schema {
     padding: 5px 7px; border-radius: 4px; background: var(--workspace-tint); color: var(--procedure-accent);
     font: 650 11px var(--workspace-code); letter-spacing: .075em;
@@ -30,49 +39,49 @@
 .procedure-actions button { white-space: nowrap; }
 .procedure-catalog-controls { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; padding: 10px; border-bottom: 1px solid var(--line); background: var(--surface-soft); font-size: 12px; }
 .procedure-catalog-controls label { color: var(--muted); }
-.procedure-catalog-controls select, #procedureChooseSchemas {
+.procedure-catalog-controls select, :is(#procedureChooseSchemas, #procedureChooseContainers) {
     padding: 6px 10px; max-inline-size: 100%; border: 1px solid var(--line);
     border-radius: 7px; background: var(--surface); color: var(--ink); font: inherit; min-height: 34px;
 }
-#procedureChooseSchemas { display: flex; align-items: center; justify-content: space-between; gap: 6px; cursor: pointer; text-align: left; }
-#procedureChooseSchemas svg { flex-shrink: 0; }
-#procedureChosenSchemas { overflow-wrap: anywhere; line-height: 1.5; max-height: 4.5em; overflow: auto; }
-#procedureChooseSchemas:hover { border-color: var(--procedure-accent); }
-#procedureSchemaPicker {
+:is(#procedureChooseSchemas, #procedureChooseContainers) { display: flex; align-items: center; justify-content: space-between; gap: 6px; cursor: pointer; text-align: left; }
+:is(#procedureChooseSchemas, #procedureChooseContainers) svg { flex-shrink: 0; }
+:is(#procedureChosenSchemas, #procedureChosenContainers) { overflow-wrap: anywhere; line-height: 1.5; max-height: 4.5em; overflow: auto; }
+:is(#procedureChooseSchemas, #procedureChooseContainers):hover { border-color: var(--procedure-accent); }
+:is(#procedureSchemaPicker, #procedureContainerPicker) {
     margin: auto; padding: 0; width: min(480px, 94vw); max-height: 92dvh;
     border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 18px 60px #0004;
     background: var(--surface); color: var(--ink); font-size: 13px;
 }
-#procedureSchemaPicker::backdrop { background: rgb(6 13 28 / 58%); }
-#procedureSchemaPicker :is(header, footer), .procedure-selected-heading, #procedureSchemaPaging {
+:is(#procedureSchemaPicker, #procedureContainerPicker)::backdrop { background: rgb(6 13 28 / 58%); }
+:is(#procedureSchemaPicker, #procedureContainerPicker) :is(header, footer), .procedure-selected-heading, #procedureSchemaPaging {
     display: flex; justify-content: space-between; align-items: center; gap: 10px;
 }
 .procedure-selected-heading { flex-wrap: wrap; gap: 5px 10px; }
 .procedure-schema-actions { display: flex; gap: 8px; margin-inline-start: auto; }
 #procedureSchemaPaging { gap: 4px; font-size: 12px; color: var(--muted); }
 #procedureSchemaPaging button { padding-inline: 7px; }
-#procedureSchemaPicker :is(header, footer) { padding: 14px 18px; background: var(--surface-soft); }
-#procedureSchemaPicker header { border-bottom: 1px solid var(--line); }
-#procedureSchemaPicker footer { border-top: 1px solid var(--line); justify-content: flex-end; }
-#procedureSchemaPicker h2 { font-size: 18px; margin-bottom: 3px; }
-#procedureSchemaPicker p, #procedureSchemaMessage { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+:is(#procedureSchemaPicker, #procedureContainerPicker) :is(header, footer) { padding: 14px 18px; background: var(--surface-soft); }
+:is(#procedureSchemaPicker, #procedureContainerPicker) header { border-bottom: 1px solid var(--line); }
+:is(#procedureSchemaPicker, #procedureContainerPicker) footer { border-top: 1px solid var(--line); justify-content: flex-end; }
+:is(#procedureSchemaPicker, #procedureContainerPicker) h2 { font-size: 18px; margin-bottom: 3px; }
+:is(#procedureSchemaPicker, #procedureContainerPicker) p, #procedureSchemaMessage { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .procedure-schema-body { display: grid; gap: 10px; padding: 16px 18px; grid-template-columns: minmax(0, 1fr); }
 #procedureSchemaSearch { width: 100%; padding: 9px 11px; font-size: 14px; }
-#procedureSchemaOptions { max-height: min(34dvh, 280px); overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
-#procedureSchemaOptions label {
+:is(#procedureSchemaOptions, #procedureContainerOptions) { max-height: min(34dvh, 280px); overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+:is(#procedureSchemaOptions, #procedureContainerOptions) label {
     display: flex; gap: 10px; padding: 9px 10px; align-items: center; cursor: pointer;
     overflow-wrap: anywhere; font: 13px var(--workspace-code);
 }
-#procedureSchemaOptions input { flex-shrink: 0; accent-color: var(--blue); margin: 0; width: 16px; height: 16px; }
-#procedureSchemaOptions label:hover { background: var(--surface-soft); }
-#procedureSchemaOptions label:has(:checked) { background: var(--workspace-tint); }
-#procedureSchemaOptions small { color: var(--procedure-accent); margin-inline-start: auto; font: 600 11px system-ui, sans-serif; }
+:is(#procedureSchemaOptions, #procedureContainerOptions) input { flex-shrink: 0; accent-color: var(--blue); margin: 0; width: 16px; height: 16px; }
+:is(#procedureSchemaOptions, #procedureContainerOptions) label:hover { background: var(--surface-soft); }
+:is(#procedureSchemaOptions, #procedureContainerOptions) label:has(:checked) { background: var(--workspace-tint); }
+:is(#procedureSchemaOptions, #procedureContainerOptions) small { color: var(--procedure-accent); margin-inline-start: auto; font: 600 11px system-ui, sans-serif; }
 #procedureSchemaTags { display: flex; flex-wrap: wrap; gap: 6px; max-height: 84px; overflow: auto; align-items: center; color: var(--muted); font-size: 12px; }
 #procedureSchemaTags button {
     font: 12px var(--workspace-code); color: var(--ink); background: var(--workspace-tint);
     border: 1px solid var(--line); border-radius: 5px; padding: 4px 7px; cursor: pointer; overflow-wrap: anywhere;
 }
-#procedureSchemaPicker :is(#procedureSchemaTags, #procedureSchemaOptions, #procedureSchemaMessage):empty { display: none; }
+:is(#procedureSchemaPicker, #procedureContainerPicker) :is(#procedureSchemaTags, :is(#procedureSchemaOptions, #procedureContainerOptions), #procedureSchemaMessage):empty { display: none; }
 .procedure-catalog-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .procedure-catalog-actions button { flex: 1 0 auto; }
 .procedure-catalog-controls small { color: var(--muted); line-height: 1.35; }
@@ -83,30 +92,26 @@
 .procedure-object-definition summary { cursor: pointer; margin-block: 8px; color: var(--procedure-accent); }
 .procedure-scope { margin-block: 8px !important; font-size: 12px; color: var(--muted); }
 .procedure-status {
-    padding: 7px 11px;
-    border: 1px solid var(--line);
-    border-radius: 7px;
+    padding: 5px var(--workspace-gutter);
+    border-bottom: 1px solid var(--line);
     background: var(--surface);
     color: var(--muted);
     overflow-wrap: anywhere;
-    font-size: 13px;
+    font-size: 12px;
 }
 .procedure-status:empty { display: none; }
 .procedure-status[data-error="true"] { border-color: #bd5369; color: var(--ink); }
 .procedure-layout {
     display: grid;
-    grid-template-columns: clamp(192px, 17vw, 275px) minmax(0, 1fr);
-    gap: 8px;
-    align-items: start;
+    grid-template-columns: clamp(234px, 18vw, 305px) minmax(0, 1fr);
 }
 .procedure-explorer, .procedure-editor, .procedure-analysis {
     min-width: 0;
-    border: 1px solid var(--line);
-    border-radius: 7px;
     background: var(--surface);
     overflow: hidden;
 }
-.procedure-main { display: grid; min-width: 0; gap: 8px; }
+.procedure-main { min-width: 0; }
+.procedure-editor { border-top: 1px solid var(--line); }
 .procedure-explorer { display: flex; flex-direction: column; min-height: 390px; }
 .procedure-explorer-pane { flex: 1; min-height: 0; }
 .procedure-panel-head {
@@ -255,8 +260,8 @@
 .procedure-explorer-tabs [aria-pressed="true"] { background: var(--workspace-tint); color: var(--ink); }
 .procedure-explorer-tabs button:hover { background: var(--surface-soft); }
 .procedure-result-body { padding: 10px; overflow: auto; font-size: 13px; }
-.procedure-start { display: grid; align-content: center; gap: 9px; padding: 20px clamp(15px, 5vw, 60px); min-height: min(390px, 60vh); border: 1px solid var(--line); border-radius: 6px; background: radial-gradient(var(--line) .7px, transparent .7px) 0 0 / 16px 16px var(--surface-soft); }
-.procedure-start h2 { font-size: clamp(18px, 2.5vw, 25px); }
+.procedure-start { display: grid; align-content: start; gap: 10px; padding: 20px; background: radial-gradient(var(--line) .7px, transparent .7px) 0 0 / 16px 16px var(--surface-soft); }
+.procedure-start h2 { font-size: 18px; }
 .procedure-start p { color: var(--muted); max-width: 52ch; }
 .procedure-empty { color: var(--muted); font-size: 12px; padding: 8px 6px; }
 .procedure-result-body > .procedure-empty { padding: 8px 0; }
@@ -331,19 +336,69 @@
     color: var(--ink);
     font: 12px/1.45 var(--workspace-code); white-space: pre-wrap; overflow-wrap: anywhere;
 }
-.procedure-diagnostics { display: grid; gap: 12px; max-height: 58vh; overflow: auto; }
-.procedure-diagnostics section { padding-inline-start: 9px; border-inline-start: 2px solid var(--line); }
-.procedure-diagnostics [data-severity="warning"] { border-inline-start-color: #bd5369; }
+.procedure-diagnostic-controls {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-bottom: 10px;
+    font-size: 12px; color: var(--muted);
+}
+.procedure-diagnostic-controls select {
+    max-width: 100%; border: 1px solid var(--line); border-radius: 5px;
+    background: var(--surface); color: var(--ink); padding: 6px 8px; font: inherit;
+}
+.procedure-diagnostic-controls input { flex: 1 1 220px; max-width: 430px; }
+.procedure-diagnostics {
+    display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 14px;
+    overflow: auto; scrollbar-gutter: stable; line-height: 1.5;
+}
+.procedure-diagnostics section { border-inline-start: 3px solid var(--procedure-accent); }
+.procedure-diagnostics [data-category="warning"] { border-inline-start-color: #cb5965; }
+.procedure-diagnostics [data-category="ambiguous"] { border-inline-start-color: #d99434; }
+.procedure-diagnostics [data-category="limits"] { border-inline-start-color: var(--muted); }
+.procedure-diagnostics header {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px;
+    padding: 6px 12px; background: var(--surface-soft);
+}
 .procedure-diagnostics h3 { font-size: 13px; }
-.procedure-diagnostics ul { list-style: none; padding: 0; }
-.procedure-diagnostics li { padding: 6px 0; overflow-wrap: anywhere; }
+.procedure-diagnostics header span { color: var(--muted); font-size: 11px; }
+.procedure-diagnostics .procedure-diagnostic-hint {
+    padding: 0 12px 8px; background: var(--surface-soft); color: var(--muted); font-size: 12px;
+}
+.procedure-diagnostics ul { list-style: none; padding: 0 10px; }
+.procedure-diagnostics li { padding: 8px 2px; overflow-wrap: anywhere; }
 .procedure-diagnostics li + li { border-top: 1px solid var(--line); }
-.procedure-diagnostics .procedure-links { gap: 2px 6px; margin-top: 2px; font-size: 12px; }
+.procedure-diagnostics .procedure-links { gap: 3px 6px; margin-top: 4px; font: 12px/1.5 var(--workspace-code); }
+.procedure-diagnostics .procedure-link { padding: 2px 5px; text-decoration: none; background: var(--workspace-tint); color: var(--workspace-focus); }
+.procedure-diagnostics .procedure-link:hover { text-decoration: underline; }
+.procedure-diagnostics section > button { margin: 0 12px 8px; }
 .procedure-warning { color: var(--muted); font-size: 12px; }
+@media (min-width: 761px) {
+    .procedure-workbench { height: max(540px, calc(100dvh - var(--workspace-header-height))); }
+    .procedure-layout { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+    .procedure-explorer { min-height: 0; overflow: auto; border-inline-end: 1px solid var(--line); }
+    .procedure-explorer-pane, #mapExplorer {
+        display: flex; flex-direction: column; flex: 1 0 auto; min-height: 0;
+    }
+    .procedure-explorer-scroll, #procedureWorkbench #mapExplorer .procedure-explorer-scroll {
+        flex: 1 0 100px; max-height: none; min-height: 0;
+    }
+    .procedure-main, .procedure-analysis, .procedure-result-body, .procedure-graph, #mapGraph {
+        display: flex; flex-direction: column; min-height: 0; overflow: auto;
+    }
+    .procedure-analysis { flex: 1 0 290px; }
+    .procedure-editor { flex-shrink: 0; }
+    .procedure-result-body, .procedure-start, .procedure-graph, #mapGraph { flex: 1; }
+    .procedure-diagnostic-controls { flex-shrink: 0; }
+    .procedure-diagnostics { flex: 1 0 130px; }
+    #mapExplanation, .procedure-workbench .lineage-explainer {
+        display: flex; flex-direction: column; flex: 1 0 230px;
+    }
+    .procedure-workbench .lineage-explainer .le-body { flex: 1 0 120px; min-height: 0; max-height: none; }
+    .procedure-graph, #mapGraph { min-height: 290px; }
+    .procedure-graph-layout { flex: 1 0 215px; grid-template-rows: minmax(0, 1fr); }
+    .procedure-workbench .procedure-graph-canvas { height: 100%; min-height: 0; }
+}
 @media (max-width: 760px) {
-    .procedure-workbench { padding-inline: 9px; }
     .procedure-layout { grid-template-columns: minmax(0, 1fr); }
-    .procedure-explorer { min-height: 0; }
+    .procedure-explorer { min-height: 0; border-bottom: 1px solid var(--line); }
     .procedure-explorer-scroll { max-height: 135px; }
     .procedure-graph-layout { grid-template-columns: minmax(0, 1fr); }
     .procedure-graph-inspector { max-height: 300px; contain: none; border-inline-start: 0; border-top: 1px solid var(--line); }
@@ -351,3 +406,8 @@
     .procedure-catalog-controls { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
     .procedure-catalog-controls :is(.procedure-catalog-actions, small) { grid-column: 1 / -1; }
 }
+
+#procedureDefaultContainer { margin-inline-end: auto; }
+#procedureContainerMessage { font-size: 12px; }
+#procedureContainerHint { color: var(--procedure-accent); }
+.procedure-catalog-controls [hidden] { display: none; }

@@ -6,6 +6,68 @@ const routine = (id, name, steps = [], calls = []) => ({
     id, qualified_name: name, file_id: "file-1", start_line: 1, steps, calls,
 });
 const step = (kind, line, reads = [], writes = []) => ({ kind, line, reads, writes });
+
+test("generated SQL alternatives fork and rejoin at the next routine step", () => {
+    const options = ["SALES", "ARCHIVE"].map((name, i) => ({
+        ...step("INSERT", 5, [name], ["TOTAL"]), sql: true, dynamic: true,
+        dynamic_sql: {resolution: "resolved", variant: i + 1, variants: 2},
+    }));
+    const load = routine("load", "LOAD", [step("ASSIGN", 2), ...options, step("UPDATE", 6)]);
+    const {nodes, edges} = buildGraph({routines: [load]}, "routines", load.id);
+    const ids = load.steps.map((_, index) => nodes.find(node => node.stepIndex === index).id);
+    const links = edges.filter(edge => edge.type === "sequence" && ids.includes(edge.source));
+    assert.deepEqual(links.map(edge => [ids.indexOf(edge.source), ids.indexOf(edge.target)]),
+        [[0, 1], [0, 2], [1, 3], [2, 3]]);
+    assert.deepEqual(links.slice(0, 2).map(edge => edge.label), ["Alternative 1", "Alternative 2"]);
+});
+
+const generated = (kind, branch_path) => ({
+    ...step(kind, 5), sql: true, dynamic: true,
+    dynamic_sql: {resolution: "resolved", branch_path, variant: branch_path.at(-1)?.[1] || 1,
+        variants: branch_path.at(-1)?.[2] || 1},
+});
+
+function sequenceLinks(steps) {
+    const load = routine("load", "LOAD", steps);
+    const {nodes, edges} = buildGraph({routines: [load]}, "routines", load.id);
+    const indexes = new Map(nodes.map(node => [node.id, node.stepIndex ?? -1]));
+    return edges.filter(edge => edge.type === "sequence")
+        .map(edge => [indexes.get(edge.source), indexes.get(edge.target), edge.label]);
+}
+
+test("each generated block executes its own statements in source order before rejoining", () => {
+    const links = sequenceLinks([
+        step("ASSIGN", 2),
+        generated("INSERT", [[1, 1, 2]]),
+        generated("DELETE", [[1, 1, 2]]),
+        generated("UPDATE", [[1, 2, 2]]),
+        step("SELECT", 6),
+    ]);
+    assert.deepEqual(links, [
+        [-1, 0, "Source order"], [0, 1, "Alternative 1"], [1, 2, "Source order"],
+        [0, 3, "Alternative 2"], [2, 4, "Source order"], [3, 4, "Source order"],
+    ]);
+});
+
+test("nested generated alternatives rejoin their own branch before the next execution site", () => {
+    const left = [1, 1, 2], right = [1, 2, 2];
+    const links = sequenceLinks([
+        generated("INSERT", [left]),
+        generated("UPDATE", [left, [2, 1, 2]]),
+        generated("MERGE", [left, [2, 2, 2]]),
+        generated("DELETE", [left]),
+        generated("SELECT", [right, [3, 1, 2]]),
+        generated("UPDATE", [right, [3, 2, 2]]),
+        generated("INSERT", [[4, 1, 2]]),
+        generated("MERGE", [[4, 2, 2]]),
+        generated("DELETE", []),
+    ]);
+    assert.deepEqual(links.map(([from, to]) => [from, to]), [
+        [-1, 0], [0, 1], [0, 2], [1, 3], [2, 3], [-1, 4], [-1, 5],
+        [3, 6], [4, 6], [5, 6], [3, 7], [4, 7], [5, 7], [6, 8], [7, 8],
+    ]);
+});
+
 const writer = routine("writer", "REPORTS.REFRESH", [
     step("SELECT", 3, ["GUARD_TABLE"]),
     step("DELETE", 4, ["REPORT_SUM", "CALENDAR"], ["REPORT_SUM"]),

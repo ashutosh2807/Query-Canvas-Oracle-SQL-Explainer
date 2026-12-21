@@ -12,6 +12,63 @@
         el.addEventListener("click", action);
         return el;
     }
+
+    function blockLocation(lines) {
+        return "Generated block · line " + lines.join(" → nested block · line ");
+    }
+
+    // Share the same provenance panel across procedure details, the map and
+    // the explainer. Only detail scans have local source files to navigate.
+    function dynamicEvidence(evidence, navigate) {
+        const info = evidence.dynamic_sql || {};
+        const panel = text("section", "", "le-dynamic");
+        const partial = info.resolution === "partial";
+        panel.dataset.partial = String(partial);
+        const heading = text("div", "", "le-dynamic-heading");
+        heading.append(text("strong", "Dynamic SQL", "le-action"),
+            text("span", partial ? "Partially reconstructed" : "Reconstructed from source"));
+        panel.append(heading);
+        if (info.block_lines?.length) {
+            panel.append(text("div", blockLocation(info.block_lines) + " · statement " + info.block_index));
+        }
+        if (info.branch_path?.length > 1) {
+            const choices = info.branch_path.map(([, which, total]) => which + " of " + total);
+            panel.append(text("div", "Alternative " + choices.join(" → ") + " · Chosen at runtime"));
+        } else if (info.variants > 1) {
+            panel.append(text("div", `Alternative ${info.variant} of ${info.variants} · Chosen at runtime`));
+        }
+        if (info.caller) {
+            panel.append(text("div", "SQL supplied by " + info.caller + " at line " + info.call_line +
+                ". Other calls can supply different SQL."));
+        }
+        if (info.expression && info.expression !== evidence.text) {
+            const expression = text("code", info.expression);
+            if (info.expression.length > 72) {
+                const group = text("details");
+                group.append(text("summary", "SQL expression"), expression);
+                panel.append(group);
+            } else {
+                const row = text("div", "SQL expression ");
+                row.append(expression);
+                panel.append(row);
+            }
+        }
+        if (info.lines?.length) {
+            const lines = text("div", "Built at", "le-dynamic-lines");
+            for (const line of info.lines) {
+                const label = "Line " + line;
+                lines.append(navigate ? button(label, () => navigate(line), "procedure-link") : text("span", label));
+            }
+            panel.append(lines);
+        }
+        if (partial) {
+            panel.append(text("div", "Only known table names appear in the graph. Runtime expressions use placeholders."));
+            for (const [i, name] of (info.unresolved || []).entries()) {
+                panel.append(text("code", `:qc_dynamic_${i + 1} ← ${name}`));
+            }
+        }
+        return panel;
+    }
     const nameOf = node => node.owner ? node.owner + "." + node.name : node.name;
     const isObject = n => ["TABLE","RELATION","VIEW","MATERIALIZED VIEW","SYNONYM"].includes(n.kind);
     const prompts = {
@@ -67,7 +124,7 @@
         status.setAttribute("role", "status");
         const context = text("div", "", "le-scope");
         panel.append(bar, context, status, body);
-        const cache = new Map(), history = [];
+        const cache = new Map(), history = [], linkRequests = new Map();
         const controller = new AbortController();
         let current, serial = 0, pending, subject;
         const scope = message => { context.textContent = message; };
@@ -92,6 +149,7 @@
                 history.push(current);
             }
             back.disabled = !history.length;
+            linkRequests.clear();
             current = params;
             pending = ++serial;
             body.replaceChildren();
@@ -103,8 +161,8 @@
             request({...ref, question, column, offset:0});
         }
         const jump = (ref, label = nameOf(ref)) => {
-            const action = button(label, () => open({id:ref.id}), "le-object");
-            action.title = ref.kind + " · " + nameOf(ref);
+            const action = button(ref.dynamicLabel ? ref.dynamicLabel + " · " + label : label, () => open({id:ref.id}), "le-object");
+            action.title = (ref.dynamicLabel || ref.kind) + " · " + nameOf(ref);
             return action;
         };
         function pager(data) {
@@ -153,20 +211,35 @@
             if (params.term) request({...params, input:input.value});
         };
 
-        function refs(container, label, nodes) {
-            if (!nodes?.length) return;
+        function refs(container, label, data, id, key) {
+            if (!data?.total) return;
             const line = text("div", "", "le-row");
             line.append(text("span", label, "le-caption"));
             const links = text("div", "", "le-links");
-            let pos = 0;
-            const more = button("Show more", add, "procedure-link");
-            function add() {
-                more.remove();
-                for (const ref of nodes.slice(pos, pos+12)) links.append(jump(ref));
-                pos += 12;
-                if (pos < nodes.length) links.append(more);
+            function draw(page) {
+                links.replaceChildren();
+                if (!page) {
+                    links.append(text("small", "Links unavailable. Reopen this statement."));
+                    return;
+                }
+                for (const ref of page.items) links.append(jump(ref));
+                if (page.total <= page.pageSize) return;
+                const navigate = offset => {
+                    prev.disabled = next.disabled = true;
+                    const request = ++serial;
+                    linkRequests.set(request, draw);
+                    worker.postMessage({type:"explain-links", request, id, links:key, offset});
+                };
+                const {offset, pageSize, total} = page;
+                const prev = button("Previous", () => navigate(offset-pageSize), "procedure-link");
+                const next = button("Next", () => navigate(offset+pageSize), "procedure-link");
+                prev.disabled = !offset;
+                next.disabled = offset + pageSize >= total;
+                const pages = text("span", "", "le-links");
+                pages.append(prev, text("small", (offset+1) + "–" + (offset+page.items.length) + " of " + total), next);
+                links.append(pages);
             }
-            add();
+            draw(data);
             line.append(links);
             container.append(line);
         }
@@ -218,13 +291,31 @@
             return section;
         }
         function sqlDetails(container, evidence) {
+            if (evidence.dynamic) {
+                container.append(dynamicEvidence(evidence, evidence.file_id && options.source
+                    ? line => options.source(evidence.file_id, line) : null));
+            }
+            for (const record of evidence.record_inputs || []) {
+                const block = text("div", "", "le-conditions");
+                block.append(text("strong", "Cursor row · " + record.table + " → " + record.variable));
+                const path = text("div");
+                record.lines.forEach((line, i) => {
+                    const label = (i ? "Call" : "Read") + " at line " + line;
+                    if (i) path.append(" → ");
+                    path.append(evidence.file_id ? button(label, () => options.source(evidence.file_id, line), "procedure-link")
+                        : text("span", label));
+                });
+                block.append(path);
+                container.append(block);
+            }
             if (evidence.controls?.length) {
                 const block = text("div", "", "le-conditions");
                 block.append(text("strong", "Enclosing PL/SQL branches"));
                 for (const control of evidence.controls) {
                     const row = text("div");
-                    const label = "Line " + control.line;
-                    row.append(evidence.file_id ? button(label, () => options.source(evidence.file_id, control.line), "procedure-link")
+                    const generated = control.block_lines?.length;
+                    const label = generated ? blockLocation(control.block_lines) : "Line " + control.line;
+                    row.append(!generated && evidence.file_id ? button(label, () => options.source(evidence.file_id, control.line), "procedure-link")
                         : text("span", label), text("code", (control.skipped ? "Skipped · " : "") + control.text));
                     block.append(row);
                 }
@@ -239,14 +330,15 @@
                 if (evidence.column_lineage.length > 128) fields.append(text("small", "First 128 outputs shown."));
                 container.append(details("Query output columns", fields));
             }
-            if (evidence.dynamic) container.append(text("p", "Extracted from a literal dynamic SQL statement.", "le-note"));
             if (evidence.warning) container.append(text("p", evidence.warning, "le-note"));
             if (evidence.notes?.length) container.append(details("Column notes", text("p", evidence.notes.join(" "), "le-note")));
             if (evidence.text) {
                 const code = text("div");
                 code.append(text("pre", evidence.text, "procedure-code"));
-                if (evidence.text.length <= 100000) code.append(button("View SQL graph ↗", () => options.sql(evidence.text)));
-                const group = details("SQL statement", code);
+                if (evidence.text.length <= 100000 && evidence.dynamic_sql?.resolution !== "partial") {
+                    code.append(button("View SQL graph ↗", () => options.sql(evidence.text)));
+                }
+                const group = details(evidence.dynamic ? "Reconstructed SQL" : "SQL statement", code);
                 group.open = options.map && !evidence.write_details?.length;
                 container.append(group);
             }
@@ -293,13 +385,15 @@
             row.append(heading, text("p", item.explanation));
             if (item.path) path(row, item, result);
             if (item.type === "dependency" || item.type === "reference") {
-                refs(row, "Explore", [item.node]);
+                refs(row, "Explore", {total:1, items:[item.node], pageSize:1});
             } else if (ev) {
-                refs(row, item.action === "DELETE" ? "Filter inputs" : "SQL inputs", item.sources);
-                refs(row, "Existing rows", item.existing);
-                refs(row, "Targets", item.targets);
-                refs(row, "Via synonym", item.aliases);
-                if (item.routine && result.subject.id !== item.routine.id) refs(row, "Routine", [item.routine]);
+                refs(row, item.action === "DELETE" ? "Filter inputs" : "SQL inputs", item.inputs, item.node.id, "inputs");
+                refs(row, "Existing rows", item.existing, item.node.id, "existing");
+                refs(row, "Targets", item.targets, item.node.id, "targets");
+                refs(row, "Via synonym", item.aliases, item.node.id, "aliases");
+                if (item.routine && result.subject.id !== item.routine.id) {
+                    refs(row, "Routine", {total:1, items:[item.routine], pageSize:1});
+                }
                 const identity = options.map && ev.statement_hash ? {
                     owner:item.node.owner, name:ev.unit_name, kind:ev.unit_kind, line:ev.line, digest:ev.statement_hash
                 } : null;
@@ -370,7 +464,14 @@
             body.scrollTop = 0;
         }
         function receive({data}) {
-            if (data.type !== "explanation" || data.request !== pending) return;
+            if (data.type !== "explanation") return;
+            const links = linkRequests.get(data.request);
+            if (links) {
+                linkRequests.delete(data.request);
+                links(data.result);
+                return;
+            }
+            if (data.request !== pending) return;
             panel.removeAttribute("aria-busy");
             if (!data.result) {
                 status.textContent = data.error || "Choose a table, view, synonym or routine from the loaded sources.";
@@ -394,5 +495,5 @@
             }
         };
     }
-    window.QueryCanvasLineage = {create};
+    window.QueryCanvasLineage = {create, dynamicEvidence};
 })();

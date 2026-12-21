@@ -10,7 +10,7 @@
     let worker, busy = false, controls, frame, scene, mode, focus, selected, drag, timer;
     let offset = 0, direction = "incoming", linkOffset = 0, queued = false, outstanding = false;
     let camera, autoFit, owner = "", redraw = false, origin;
-    let explainer, explainMode = false, scanStatus = "";
+    let explainer, explainMode = false, scanStatus = "", combined = false;
     const send = (type, data = {}) => worker?.postMessage({type, ...data});
     const number = n => n.toLocaleString();
     const nameOf = item => item.count != null ? item.name : item.owner + "." + item.name;
@@ -152,7 +152,7 @@
                 if (text.length > 30) text = text.slice(0,28) + "…";
                 ctx.fillText(text,cx,cy+delta*s,204*s);
             };
-            label(node.external ? "EXTERNAL · " + node.kind : node.kind, 10, -19, tone);
+            label(node.dynamicLabel || (node.external ? "EXTERNAL · " + node.kind : node.kind), 10, -19, tone);
             label(node.name,14,0,ink);
             label(node.count != null ? `${number(node.count)} nodes · ${number(node.internal)} internal links` : node.owner,11,20,muted);
         }
@@ -230,7 +230,7 @@
                     inspect(item.id);
                 },"procedure-relation");
                 row.setAttribute("aria-pressed",String(item.id === selected));
-                row.append(itemText("small",item.kind));
+                row.append(itemText("small",item.dynamicLabel || item.kind));
                 entry.append(row);
                 if (item.label) entry.append(itemText("small","↓ " + item.label));
                 steps.append(entry);
@@ -269,6 +269,9 @@
         if (data.node.id !== selected || data.direction !== direction || data.offset !== linkOffset) return;
         const item = data.node;
         inspector.replaceChildren(itemText("p",item.kind),itemText("h3",nameOf(item)));
+        if (item.dynamicLabel) {
+            inspector.append(window.QueryCanvasLineage.dynamicEvidence({dynamic_sql:data.dynamic_sql}));
+        }
         const actions = document.createElement("div");
         actions.className = "map-trace";
         if (item.count != null) {
@@ -303,7 +306,7 @@
         if (!data.total) inspector.append(itemText("p","No links in this direction."));
         for (const next of data.items) {
             const row = button(nameOf(next), () => locate(next), "procedure-relation");
-            row.append(itemText("small",next.label + " · " + next.kind));
+            row.append(itemText("small",next.label + " · " + (next.dynamicLabel || next.kind)));
             inspector.append(row);
         }
         const pages = document.createElement("div");
@@ -321,10 +324,14 @@
         if (owner) count.append(button(owner + " ×", () => { owner = ""; search(0); }, "procedure-link"));
         list.replaceChildren();
         for (const item of data.items) {
-            const row = button(nameOf(item), () => locate(item), "");
+            const showOwner = combined && item.kind !== "SCHEMA";
+            const type = item.dynamicLabel || item.kind;
+            const row = button(showOwner ? item.name : nameOf(item), () => locate(item), "");
+            row.title = nameOf(item);
+            row.setAttribute("aria-label", row.title + " · " + type);
             row.dataset.mapId = String(item.id);
             if (item.id === selected) row.setAttribute("aria-current","true");
-            row.append(itemText("small",item.kind));
+            row.append(itemText("small", showOwner ? type + " · " + item.owner : type));
             const li = document.createElement("li");
             li.append(row);
             list.append(li);
@@ -337,13 +344,18 @@
         status.textContent = text;
         status.dataset.error = String(error);
         if (explainer) {
-            explainer.scope(error ? "Partial scan. Answers use only objects loaded before the interruption." : scanStatus);
+            explainer.scope(error ? "Answers cover only the loaded objects. Check scan notes for gaps." : scanStatus);
             if (explainMode) explainer.refresh();
         }
         controls();
     }
     function receive({data}) {
-        if (data.type === "schema") {
+        if (data.type === "container") {
+            progress.max = data.total;
+            progress.value = data.index-1;
+            status.textContent = `Checking ${data.name} · Container ${data.index} of ${data.total}`;
+        } else if (data.type === "schema") {
+            progress.max = data.total;
             progress.value = data.index-1;
             status.textContent = `${data.cached ? "Loading saved map" : "Scanning"} · ${data.owner} · ${data.index} of ${data.total}`;
         } else if (data.type === "progress" || data.type === "done" || data.type === "error") {
@@ -354,10 +366,24 @@
                 notices.querySelector("summary").textContent = `${data.warningCount} scan notes` + (data.warningCount > 50 ? " · first 50 shown" : "");
                 notices.querySelector("ul").replaceChildren(...data.warnings.map(text => itemText("li",text)));
             }
-            scanStatus = ["Static SQL and visible definitions. Execution history is excluded.",
+            scanStatus = ["Based on visible definitions and SQL reconstructed from source. Execution history is excluded.",
                 data.warningCount ? "Review the scan notes for gaps." : ""].filter(Boolean).join(" ");
             if (data.type === "error") finish(data.message,true);
-            if (data.type === "done") finish(`${data.partial ? "Partial map · " : ""}${data.completed} of ${data.total} schemas loaded · ${data.cached} from cache`,data.partial);
+            if (data.type === "done") {
+                const parts = [];
+                if (data.partial) parts.push(data.loaded_containers === 0 ? "No containers available" : "Partial map");
+                if (data.containers) parts.push(`${data.loaded_containers} of ${data.containers} ${data.containers === 1 ? "container" : "containers"}`);
+                if (data.total || !data.containers) {
+                    parts.push(data.total === 1 && data.completed === 1 ? "1 schema loaded" :
+                        `${data.completed} of ${data.total} schemas loaded`);
+                    if (data.cached) parts.push(`${data.cached} from cache`);
+                }
+                if (data.skipped?.length) parts.push("Skipped " + data.skipped.slice(0,3)
+                    .map(name => data.closed?.includes(name) ? name + " (closed)" : name).join(", ") +
+                    (data.skipped.length > 3 ? ` +${data.skipped.length-3} more` : ""));
+                if (data.containers && data.groups === 1 && mode === "schemas" && autoFit && selected == null) mode = "types";
+                finish(parts.join(" · "), data.partial);
+            }
             if (!busy && mode === "types" && autoFit && data.objects < 25 && selected == null) mode = "objects";
             if (!explainMode && (!busy || mode === "schemas" || data.objects < 10000 || !scene)) layout(mode,focus,autoFit,origin);
             if (!busy || data.objects < 10000 || !list.childElementCount) search(offset);
@@ -430,6 +456,12 @@
                 }
             },
             async inspect(identity, signal) {
+                if (payload.containers?.length) {
+                    const split = identity.owner.indexOf(".");
+                    const container = identity.owner.slice(0,split);
+                    if (split < 1 || !payload.containers.includes(container)) throw new Error("Unknown Oracle container.");
+                    identity = {...identity, container, owner:identity.owner.slice(split+1)};
+                }
                 const response = await fetch(el("procedureWorkbench").dataset.evidenceUrl, {
                     method:"POST", credentials:"same-origin", signal,
                     headers:{"Content-Type":"application/json", "X-CSRFToken":csrf},
@@ -447,6 +479,8 @@
         el("mapFocus").hidden = el("mapNotices").hidden = true;
         el("mapSummary").textContent = el("mapHint").textContent = el("mapMatches").textContent = "";
         kind.value = term.value = owner = "";
+        combined = !!payload.containers?.length;
+        term.placeholder = combined ? "Find container.schema.object" : "Find schema.object";
         offset = 0;
         mode = payload.schemas.length === 1 ? "types" : "schemas";
         autoFit = busy = true;
@@ -460,7 +494,7 @@
         status.textContent = "Opening database map…";
         status.dataset.error = "false";
         progress.hidden = cancel.hidden = cancel.disabled = false;
-        progress.max = payload.schemas.length;
+        progress.max = payload.containers?.length || payload.schemas.length;
         progress.removeAttribute("value");
         controls();
         send("load", {url:new URL(root.dataset.url,location.href).href,csrf,payload});

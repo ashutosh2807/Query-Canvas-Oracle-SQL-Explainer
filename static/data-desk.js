@@ -39,6 +39,7 @@
     let view = "export";
     let driveFile = null;
     let sourcePreview = null;
+    let renderedPreview = null;
     let oracleColumns = [];
     let mapping = Object.create(null);
     let savedSheet = "";
@@ -535,6 +536,75 @@
         return payload;
     }
 
+    function columnPages(controls, columns, size, render) {
+        controls.replaceChildren();
+        const previous = button("Previous columns", () => display(start - size));
+        const next = button("Next columns", () => display(start + size));
+        const range = make("span");
+        let start = 0;
+        function display(offset) {
+            start = offset;
+            const end = Math.min(columns.length, start + size);
+            previous.disabled = start === 0;
+            next.disabled = end === columns.length;
+            range.textContent = columns.length ? `${start + 1}–${end} of ${columns.length} columns` : "No matching columns";
+            render(columns.slice(start, end), start, end);
+        }
+        if (columns.length > size) controls.append(previous, range, next);
+        else if (!columns.length) controls.append(range);
+        display(0);
+    }
+
+    // Keep the whole mapping in memory, but only build choices for the
+    // active wide select. A 1,000 by 1,000 mapping otherwise needs 1M options.
+    function mappingSelect(column, sources) {
+        const select = make("select");
+        select.setAttribute("aria-label", `Source for ${column.name}`);
+        const populate = (options) => {
+            select.replaceChildren(new Option("Skip column", ""), ...options.map(name => new Option(name, name)));
+            select.value = mapping[column.name];
+        };
+        if (sources.length > 128) {
+            const compact = () => populate(mapping[column.name] ? [mapping[column.name]] : []);
+            const expand = () => { if (select.options.length <= 2) populate(sources); };
+            compact();
+            select.addEventListener("pointerdown", expand);
+            select.addEventListener("focus", expand);
+            select.addEventListener("blur", compact);
+        } else populate(sources);
+        select.addEventListener("change", () => { mapping[column.name] = select.value; updateActions(); });
+        return select;
+    }
+
+    function renderPreview() {
+        if (renderedPreview === sourcePreview) return;
+        renderedPreview = sourcePreview;
+        const table = get("dataPreviewTable");
+        const pages = get("dataPreviewPages");
+        get("dataPreviewPanel").hidden = !sourcePreview;
+        if (!sourcePreview) {
+            table.replaceChildren();
+            pages.replaceChildren();
+            return;
+        }
+        get("dataPreviewCount").textContent = sourcePreview.total_rows == null ? `${sourcePreview.rows.length} preview rows`
+            : `${sourcePreview.rows.length} of ${sourcePreview.total_rows} rows`;
+        columnPages(pages, sourcePreview.columns, 50, (columns, start, end) => {
+            const heading = make("tr");
+            for (const column of columns) heading.append(make("th", column));
+            const head = make("thead");
+            head.append(heading);
+            const body = make("tbody");
+            for (const values of sourcePreview.rows) {
+                const row = make("tr");
+                for (const value of values.slice(start, end)) row.append(make("td", value ?? ""));
+                body.append(row);
+            }
+            table.replaceChildren(head, body);
+            table.parentElement.scrollLeft = table.parentElement.scrollTop = 0;
+        });
+    }
+
     function renderImport() {
         get("dataImportSource").textContent = driveFile ? `Drive · ${driveFile.name}` : "";
         const sourceChosen = Boolean(importSourceName());
@@ -546,44 +616,40 @@
         for (const id of ["dataImportDelimiter", "dataImportEncoding", "dataImportQuote"]) {
             get(id).disabled = excel;
         }
-        const panel = get("dataPreviewPanel");
-        panel.hidden = !sourcePreview;
-        if (sourcePreview) {
-            const table = get("dataPreviewTable");
-            const heading = make("tr");
-            for (const column of sourcePreview.columns) heading.append(make("th", column));
-            const head = make("thead");
-            head.append(heading);
-            const body = make("tbody");
-            for (const values of sourcePreview.rows) {
-                const row = make("tr");
-                for (const value of values) row.append(make("td", value ?? ""));
-                body.append(row);
-            }
-            table.replaceChildren(head, body);
-            get("dataPreviewCount").textContent = sourcePreview.total_rows == null ? `${sourcePreview.rows.length} preview rows`
-                : `${sourcePreview.rows.length} of ${sourcePreview.total_rows} rows`;
-        }
+        renderPreview();
         const help = get("dataMappingHelp");
         help.hidden = Boolean(sourcePreview && oracleColumns.length);
         const sourceNames = sourcePreview?.columns || [];
         const target = get("dataMapping");
+        const filter = get("dataMappingFilter");
+        const pages = get("dataMappingPages");
+        const pageSize = 25;
+        filter.value = "";
+        filter.oninput = null;
+        get("dataMappingTools").hidden = !sourcePreview || oracleColumns.length <= pageSize;
+        pages.replaceChildren();
         target.replaceChildren();
-        if (sourcePreview) {
+        if (sourcePreview && oracleColumns.length) {
+            const available = new Set(sourceNames);
             const names = new Map(sourceNames.map((name) => [name.trim().toUpperCase(), name]));
             for (const column of oracleColumns) {
-                const label = make("label");
-                const name = make("span", `${column.name} · ${column.data_type}${column.required ? " · required" : ""}`);
-                const select = make("select");
-                select.setAttribute("aria-label", `Source for ${column.name}`);
-                select.append(new Option("Skip column", ""), ...sourceNames.map((name) => new Option(name, name)));
                 if (!Object.hasOwn(mapping, column.name)) mapping[column.name] = names.get(column.name.toUpperCase()) || "";
-                select.value = mapping[column.name];
-                if (select.selectedIndex < 0) { select.value = ""; mapping[column.name] = ""; }
-                select.addEventListener("change", () => { mapping[column.name] = select.value; updateActions(); });
-                label.append(name, select);
-                target.append(label);
+                if (!available.has(mapping[column.name])) mapping[column.name] = "";
             }
+            filter.oninput = () => {
+                const term = filter.value.trim().toUpperCase();
+                const matches = oracleColumns.filter(column => column.name.toUpperCase().includes(term));
+                columnPages(pages, matches, pageSize, columns => {
+                    target.replaceChildren(...columns.map(column => {
+                        const label = make("label");
+                        const name = make("span", `${column.name} · ${column.data_type}${column.required ? " · required" : ""}`);
+                        label.append(name, mappingSelect(column, sourceNames));
+                        return label;
+                    }));
+                    target.scrollTop = 0;
+                });
+            };
+            filter.oninput();
         }
         updateActions();
     }

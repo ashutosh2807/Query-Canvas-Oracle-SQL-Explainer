@@ -4,8 +4,12 @@ This extractor understands PL/SQL block structure and leaves SQL semantics to
 the Oracle SQL analyzer. Runtime values and overloaded calls are not evaluated.
 """
 
+from collections import defaultdict, deque
 from dataclasses import dataclass
+from itertools import count
 import re
+
+from oracle_dynamic_sql import DynamicSQL, MAX_SQL_PATHS
 
 
 _LEXEME = re.compile(
@@ -43,6 +47,8 @@ _END_OF_HEADER = frozenset({"IS", "AS", ";", "WRAPPED"})
 _TRANSACTIONS = frozenset({"COMMIT", "ROLLBACK", "SAVEPOINT"})
 _CURSOR_OPS = frozenset({"CLOSE", "FETCH", "OPEN"})
 _MAX_NESTING = 48
+_MAX_GENERATED_BLOCKS = 3
+_BLOCK_START = frozenset({"BEGIN", "DECLARE"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,19 +90,105 @@ def _tokenize(source):
     return tokens, warnings
 
 
+def _generated_kind(text):
+    """Ignore leading comments without dropping them from the SQL evidence."""
+    tokens, issues = _tokenize(text)
+    first = tokens[0].value if tokens else None
+    if not issues and (first in _SQL_START or first in _BLOCK_START):
+        return "SELECT" if first == "WITH" else first
+
+
 def _new_routine(name, local_name, kind, line, **metadata):
     return {
         "name": name, "local_name": local_name, "kind": kind, "line": line,
         "end_line": line, "declaration_only": False, "statements": [], "calls": [], "logic": [], "variables": [],
+        "_types": {},
         **metadata,
     }
 
 
+def _trace_cursor_records(unit):
+    """Follow whole rows through unambiguous, read-only parameters in one unit.
+
+    A %ROWTYPE declaration describes shape only. A source path must start at
+    an actual cursor and end at a field used in an INSERT VALUES expression.
+    """
+    routines = [r for r in unit["routines"] if not r["declaration_only"]]
+    by_name = defaultdict(list)
+    for routine in routines:
+        for name in {routine["name"], routine["local_name"]}:
+            by_name[name].append(routine)
+
+    # Keys are local to one routine. A loop variable is identified by its
+    # cursor location, so a later FOR loop may reuse the same name.
+    forwards = defaultdict(list)
+    paths = {}
+    consumers = []
+
+    def origin(caller, var, loops):
+        if var not in loops:
+            return (id(caller), var)
+        cursor = loops[var]
+        if not cursor:
+            return None
+        table, line, location = cursor
+        key = (id(caller), location)
+        paths[key] = (table, line, None)
+        return key
+
+    for caller in routines:
+        for call in caller["calls"]:
+            args = call.pop("_record_args", [])
+            loops = call.pop("_loops", {})
+            matches = by_name.get(call["name"], ())
+            if not args or len(matches) != 1:
+                continue
+            target, = matches
+            params = target.get("parameters", [])
+            if not target.get("required_parameter_count", 0) <= call["arity"] <= len(params):
+                continue
+            for pos, name, var in args:
+                param = next((p for p in params if p["name"] == name), None) if name else params[pos]
+                if param and param.get("row_table"):
+                    forwards[origin(caller, var, loops)].append(
+                        ((id(target), param["name"]), param["row_table"], call["line"]))
+        for statement in caller["statements"]:
+            loops = statement.pop("_loops", {})
+            for var in statement.pop("_record_fields", ()):
+                consumers.append((statement, var, origin(caller, var, loops)))
+
+    pending = deque(paths)
+    while pending:
+        key = pending.popleft()
+        table = paths[key][0]
+        for dest, expected, line in forwards.get(key, ()):
+            if table == expected and dest not in paths:
+                paths[dest] = (table, line, key)
+                pending.append(dest)
+    for statement, var, key in consumers:
+        if key in paths:
+            # One shortest path, with a predecessor per argument. Avoid
+            # copying the full prefix at every hop of a long call chain.
+            lines = []
+            while key is not None:
+                table, line, key = paths[key]
+                lines.append(line)
+            lines.reverse()
+            statement.setdefault("record_inputs", []).append({"variable": var, "table": table, "lines": lines})
+
+
 class _Extractor:
-    def __init__(self, source):
+    def __init__(self, source, *, parent=None):
         self.source = source
         self.tokens, self.warnings = _tokenize(source)
         self.limit = len(self.tokens)
+        # Cap output growth independently of the source and SQL analysis limits.
+        self.dynamic_budget = parent.dynamic_budget if parent else 2_000_000
+        self.block_depth = parent.block_depth + 1 if parent else 0
+        self.sites = parent.sites if parent else count(1)
+        self.has_dynamic = any(token.value in {"EXECUTE", "OPEN", "DBMS_SQL"} for token in self.tokens)
+        self.local_procedures = {self.key(i + 1) for i, token in enumerate(self.tokens)
+                                 if token.value == "PROCEDURE"} if self.has_dynamic else set()
         self.parens = {}
         stack = []
         for index, token in enumerate(self.tokens):
@@ -158,19 +250,75 @@ class _Extractor:
         routine["logic"].append({"kind": kind, "line": self.line(index), "end_line": self.line(max(index, end - 1)),
                                  "detail": self.text(index, end), "depth": depth})
 
-    def call(self, routine, name, index, kind, paren=None):
+    def declared_type(self, start, end):
+        while start < end and self.key(start) in {"IN", "OUT", "NOCOPY", "CONSTANT"}:
+            start += 1
+        if start >= end:
+            return None
+        name, after = self.name(start, end)
+        # An anchored type needs column or row metadata, not the table name.
+        if not name or (after < end and self.key(after) == "%"):
+            return None
+        return name
+
+    def argument_type(self, routine, start, end, sql):
+        """Capture only simple, statically typed arguments at this call site."""
+        if start >= end:
+            return None
+        first = self.key(start)
+        if start + 1 == end:
+            if self.tokens[start].kind in {"string", "qquote"}:
+                return "VARCHAR2"
+            if first in {"TRUE", "FALSE"}:
+                return "BOOLEAN"
+            if first in {"SYSDATE", "CURRENT_DATE"}:
+                return "DATE"
+            # Inside SQL a column may take precedence over a PL/SQL variable.
+            if self.identifier(start) and not sql:
+                return routine["_types"].get(first)
+        if (self.tokens[end - 1].end - self.tokens[start].start <= 42
+                and re.fullmatch(r"[+-]?\d+(?:\.\d+)?", self.text(start, end))):
+            return "NUMBER"
+        if not sql and self.identifier(start):
+            name, tail = self.name(start, end)
+            called = self.parens.get(tail) == end - 1
+            if first in routine["_types"]:
+                if tail == start + 3 and (tail == end or called):
+                    return ("member", routine["_types"][first], self.key(start + 2))
+            elif called:
+                # Only confirmed Oracle object constructors supply a type.
+                return ("constructor", name, None)
+        return None
+
+    def call(self, routine, name, index, kind, paren=None, *, sql=False):
         arity = None if paren is not None else 0
         arguments = []
+        records = []
+        sql_args = []
         if paren in self.parens:
             for start, end in self.split_args(paren + 1, self.parens[paren]):
-                arguments.append(self.key(start) if self.key(start + 1) == "=>" else None)
+                formal = self.key(start) if self.key(start + 1) == "=>" else None
+                if formal:
+                    start += 2
+                if kind == "statement" and start + 1 == end and self.identifier(start):
+                    records.append((len(arguments), formal, self.key(start)))
+                if kind == "statement" and name.rsplit(".", 1)[-1] in self.local_procedures:
+                    for text, info in routine["_dynamic"].resolve(start, end):
+                        if statement_kind := _generated_kind(text):
+                            sql_args.append((len(arguments), formal, text, statement_kind, info))
+                arguments.append((formal, self.argument_type(routine, start, end, sql)))
             arity = len(arguments)
         routine["calls"].append({
             "name": name, "line": self.line(index), "kind": kind,
-            "arity": arity, "argument_names": [name for name in arguments if name],
+            "arity": arity, "argument_names": [name for name, _ in arguments if name],
+            "_arguments": arguments,
+            **({"member": True} if "." in name and self.key(index) in routine["variables"] else {}),
+            **({"chained": True} if self.key(index - 1) == "." and self.key(index - 2) == ")" else {}),
+            **({"_record_args": records} if records else {}),
+            **({"_sql_args": sql_args} if sql_args else {}),
         })
 
-    def expressions(self, routine, start, end):
+    def expressions(self, routine, start, end, *, sql=False):
         index = start
         while index < end:
             name, after_name = self.name(index, end)
@@ -182,52 +330,224 @@ class _Extractor:
                     and self.key(index - 1) not in _OBJECT_PREFIXES):
                 # The legacy outer join suffix (+) belongs to a column reference.
                 if not (self.key(after_name + 1) == "+" and self.parens.get(after_name) == after_name + 2):
-                    self.call(routine, name, index, "expression", after_name)
+                    self.call(routine, name, index, "expression", after_name, sql=sql)
             index = after_name
 
-    def statement(self, routine, start, end, *, depth=0, dynamic=False, sql=None):
-        kind = self.key(start) if sql is None else (re.match(r"\s*([A-Za-z]+)", sql).group(1).upper() if re.match(r"\s*([A-Za-z]+)", sql) else "SQL")
+    def statement(self, routine, start, end, *, depth=0, generated_kind=None, sql=None):
+        kind = generated_kind or self.key(start)
         if kind == "WITH":
             kind = "SELECT"
         statement = {
             "sql": self.text(start, end) if sql is None else sql,
             "kind": kind, "line": self.line(start), "end_line": self.line(end - 1), "depth": depth,
         }
-        if dynamic:
+        if generated_kind:
             statement["dynamic"] = True
         elif routine["variables"]:
             statement["plsql_variables"] = tuple(routine["variables"])
+        if kind == "INSERT" and not generated_kind:
+            values = self.seek(start + 1, {"VALUES", "SELECT", "WITH"}, end)
+            if values < end and self.key(values) == "VALUES":
+                # Skip subqueries, where the qualifier can be a table alias.
+                fields = set()
+                for i in range(values + 1, end):
+                    if self.key(i) == "SELECT":
+                        fields.clear()
+                        break
+                    if self.identifier(i) and self.key(i + 1) == "." and self.identifier(i + 2) and self.key(i - 1) != ".":
+                        fields.add(self.key(i))
+                if fields:
+                    statement["_record_fields"] = sorted(fields)
         routine["statements"].append(statement)
-        if not dynamic:
-            self.expressions(routine, start, end)
+        if not generated_kind:
+            self.expressions(routine, start, end, sql=True)
 
     def dynamic(self, routine, start, expression, end, depth):
-        self.logic(routine, "DYNAMIC SQL", start, end, depth)
-        pieces = []
         terminator = self.seek(expression, {"INTO", "BULK", "USING", "RETURNING", "RETURN"}, end)
-        for index in range(expression, terminator):
-            token = self.tokens[index]
-            if (index - expression) % 2:
-                if token.value != "||":
-                    break
-            elif token.kind == "string" and token.value.endswith("'"):
-                first_quote = token.value.index("'")
-                pieces.append(token.value[first_quote + 1:-1].replace("''", "'"))
-            elif token.kind == "qquote" and token.value.endswith("'"):
-                first_quote = token.value.index("'")
-                pieces.append(token.value[first_quote + 2:-2])
-            else:
-                break
-        else:
-            if pieces and (terminator - expression) % 2:
-                sql = "".join(pieces).strip()
-                if re.match(r"(?i)^(?:BEGIN|DECLARE)\b", sql):
-                    self.warn(start, "Dynamic PL/SQL block retained as logic. Its nested dependencies are not resolved.")
-                elif sql:
-                    self.statement(routine, start, end, depth=depth, dynamic=True, sql=sql)
-                return
-        self.warn(start, "Dynamic SQL is assembled at runtime. Its table dependencies cannot be determined from the source alone.")
+        variants = routine["_dynamic"].resolve(expression, terminator)
+        unknown = []
+        candidates = []
+        for sql, info in variants:
+            first = _generated_kind(sql)
+            if info["unresolved"]:
+                unknown.extend(info["unresolved"])
+            if not first or (self.key(start) == "OPEN" and first != "SELECT"):
+                if not info["unresolved"]:
+                    unknown.append(info["expression"])
+                continue
+            candidates.append((first, sql, info))
+        if not candidates and self.key(start) != "OPEN":
+            self.logic(routine, "DYNAMIC SQL", start, end, depth)
+        for number, (first, sql, info) in enumerate(candidates, 1):
+            self.statement(routine, start, end, depth=depth, generated_kind=first, sql=sql)
+            routine["statements"][-1]["dynamic_sql"] = {**info, "variant": number, "variants": len(candidates)}
+        if routine["_dynamic"].limited:
+            self.warn(start, "Dynamic SQL reached the analysis limit. Some inputs could not be followed.")
+            self.warnings[-1]["code"] = "dynamic_sql"
+        if (not candidates and terminator == expression + 1 and
+                self.key(expression) in self.input_names(routine)):
+            # A helper can get the entire SQL text from another routine.
+            # Fill in callers after seeing all definitions in this unit.
+            routine["statements"].append({"_parameter": self.key(expression), "line": self.line(start),
+                                          "end_line": self.line(end - 1), "depth": depth,
+                                          "_cursor": self.key(start) == "OPEN",
+                                          "_logic": id(routine["logic"][-1])})
+        if unknown or not variants:
+            inputs = ", ".join(dict.fromkeys(unknown)) or "expression limit"
+            self.warn(start, f"Dynamic SQL is assembled at runtime. Check {inputs[:320]} for the remaining SQL. "
+                             "Only identifiable objects are included in lineage.")
+            self.warnings[-1]["code"] = "dynamic_sql"
         self.expressions(routine, expression, end)
+
+    @staticmethod
+    def input_names(routine):
+        return {p["name"] for p in routine.get("parameters", ())
+                if not re.search(r"\bOUT\b", p["declaration"], re.I)} - routine["_dynamic"].shadowed
+
+    def trace_sql_arguments(self, unit):
+        """Follow SQL forwarded unchanged through unambiguous local IN arguments."""
+        by_name = defaultdict(list)
+        for routine in unit["routines"]:
+            if routine["kind"] == "PROCEDURE" and not routine["declaration_only"]:
+                for name in {routine["name"], routine["local_name"]}:
+                    by_name[name].append(routine)
+        forwards = defaultdict(list)
+        pending = deque()
+        for caller in unit["routines"]:
+            inputs = self.input_names(caller)
+            for call in caller["calls"]:
+                args = call.pop("_sql_args", ())
+                matches = by_name.get(call["name"], ())
+                if len(matches) != 1 or call["kind"] != "statement" or call.get("member"):
+                    continue
+                target, = matches
+                parameters = target["parameters"]
+                if not target["required_parameter_count"] <= call["arity"] <= len(parameters):
+                    continue
+                if not set(call["argument_names"]).issubset(p["name"] for p in parameters):
+                    continue
+                for pos, formal, name in call.get("_record_args", ()):
+                    if name in inputs:
+                        parameter = formal or parameters[pos]["name"]
+                        forwards[id(caller), name].append(((id(target), parameter), call["line"]))
+                for pos, formal, sql, kind, info in args:
+                    parameter = formal or parameters[pos]["name"]
+                    info = {**info, "expression": parameter, "caller": caller["name"], "call_line": call["line"],
+                            "lines": sorted(set(info["lines"] + [call["line"]]))}
+                    pending.append(((id(target), parameter), sql, kind, info))
+        passed = defaultdict(dict)
+        while pending:
+            key, sql, kind, info = pending.popleft()
+            values = passed[key]
+            # One shortest path per origin and template. Cyclic calls cannot
+            # repeatedly add the same SQL or consume every alternative.
+            origin = (info["caller"], info["call_line"], sql, tuple(info["unresolved"]))
+            if origin in values or len(values) >= MAX_SQL_PATHS:
+                continue
+            values[origin] = (sql, kind, info)
+            for dest, line in forwards.get(key, ()):
+                if len(info["lines"]) >= 48:
+                    continue
+                pending.append((dest, sql, kind, {**info, "expression": dest[1],
+                                                  "lines": sorted(set(info["lines"] + [line]))}))
+        for routine in unit["routines"]:
+            expanded = []
+            resolved = set()
+            for site in routine["statements"]:
+                if "_parameter" not in site:
+                    expanded.append(site)
+                    continue
+                values = passed[id(routine), site.pop("_parameter")].values()
+                cursor = site.pop("_cursor")
+                logic = site.pop("_logic")
+                if cursor:
+                    values = [value for value in values if value[1] == "SELECT"]
+                for i, (sql, kind, info) in enumerate(values, 1):
+                    self.dynamic_budget -= len(sql)
+                    if self.dynamic_budget < 0:
+                        break
+                    if not cursor:
+                        resolved.add(logic)
+                    expanded.append({**site, "kind": kind, "sql": sql, "dynamic": True,
+                                     "dynamic_sql": {**info, "variant": i, "variants": len(values)}})
+            routine["statements"] = expanded
+            if resolved:
+                routine["logic"] = [item for item in routine["logic"] if id(item) not in resolved]
+
+    def expand_blocks(self, routine):
+        """Replace generated anonymous blocks with their executable statements."""
+        result = []
+        for step in routine["statements"]:
+            info = step.get("dynamic_sql")
+            if not info:
+                result.append(step)
+                continue
+            if info["variant"] == 1:
+                site = next(self.sites)
+            if info["variants"] > 1:
+                info["branch_path"] = [[site, info["variant"], info["variants"]]]
+            if step["kind"] not in _BLOCK_START:
+                result.append(step)
+                continue
+            result.extend(self.block_statements(routine, step, info))
+        routine["statements"] = result
+
+    def block_statements(self, routine, step, info):
+        line = step["line"]
+
+        def warn(reason):
+            self.warnings.append({"line": line, "code": "dynamic_sql",
+                                  "message": "Dynamic PL/SQL block " + reason})
+
+        if self.block_depth >= _MAX_GENERATED_BLOCKS or self.dynamic_budget < len(step["sql"]):
+            warn("reached the nested analysis limit.")
+            return
+        self.dynamic_budget -= len(step["sql"])
+        child = _Extractor(step["sql"], parent=self)
+        parsed = child.extract()
+        self.dynamic_budget = child.dynamic_budget
+        # Do not recover additional top-level statements or a truncated block
+        # as though they belonged to the same EXECUTE IMMEDIATE.
+        if (len(parsed["units"]) != 1 or parsed["units"][0]["kind"] != "ANONYMOUS"
+                or child.anonymous_end != child.limit or child.key(child.limit - 1) != ";"
+                or any(note.get("code") != "dynamic_sql" for note in parsed["warnings"])):
+            warn("could not be parsed as a single complete block.")
+            return
+        # Report each distinct cause at the real execution line. Repeating
+        # the same prefix at each nesting level can obscure the root cause.
+        for message in dict.fromkeys(note["message"] for note in parsed["warnings"]):
+            self.warnings.append({"line": line, "code": "dynamic_sql", "message": message})
+        main, *locals_ = parsed["units"][0]["routines"]
+        # A local declaration is not proof its body ran. Do not resolve a
+        # call to that name as a similarly named routine in the parent.
+        local_names = {r["local_name"] for r in locals_}
+        for call in main["calls"]:
+            if call["name"] in local_names:
+                warn("calls a local routine whose effects could not be confirmed.")
+            elif not info["unresolved"]:
+                routine["calls"].append({**call, "line": line})
+        for index, inner in enumerate(main["statements"], 1):
+            nested = inner.get("dynamic_sql", {})
+            if info["unresolved"] and nested.get("unresolved"):
+                warn("contains overlapping runtime inputs. The inner SQL could not be traced.")
+                continue
+            meta = {**info, "block_index": index, "block_lines": [inner["line"], *nested.get("block_lines", ())]}
+            if nested.get("unresolved"):
+                meta.update(resolution="partial", unresolved=nested["unresolved"])
+            if nested.get("branch_path"):
+                meta.update(variant=nested["variant"], variants=nested["variants"],
+                            branch_path=[*info.get("branch_path", ()), *nested["branch_path"]])
+            # Inner coordinates are relative to the generated text. All actual
+            # file links must point back to the original execution site.
+            controls = [*step.get("controls", ())]
+            for control in inner.get("controls", ()):
+                controls.append({**control, "line": line,
+                                 "block_lines": [control["line"], *control.get("block_lines", ())]})
+            if inner.get("record_inputs"):
+                inner["record_inputs"] = [{**record, "lines": [line]} for record in inner["record_inputs"]]
+            yield {**inner, "line": line, "end_line": step["end_line"],
+                   "depth": step["depth"] + 1 + inner.get("depth", 0), "controls": controls,
+                   "dynamic": True, "dynamic_sql": meta}
 
     def cursor_declaration(self, routine, start, end):
         index = self.seek(start + 1, {"IS"}, end)
@@ -260,7 +580,9 @@ class _Extractor:
         return False
 
     def body(self, routine, index, routines, nesting):
+        strings = routine.get("_dynamic")
         stack = ["BEGIN"]
+        loops = {}
         # Keep the current branch at each nesting level. Reconstructing this
         # from line numbers afterwards loses ELSE and single-line IF blocks.
         controls = {}
@@ -279,6 +601,7 @@ class _Extractor:
             end = index + 1
             depth = len(stack) - 1
             start_statement = len(routine["statements"])
+            start_call = len(routine["calls"])
             if key == "END":
                 suffix = self.key(index + 1)
                 if suffix in _BLOCK_END:
@@ -291,19 +614,27 @@ class _Extractor:
                     stack.pop()
                 else:
                     stack.pop()
-                    if (start := variable_scopes.pop(len(stack), None)) is not None:
-                        del routine["variables"][start:]
                     end = self.consume_end(index)
                     if not stack:
                         return end
+                if (scope := variable_scopes.pop(len(stack), None)) is not None:
+                    start, routine["_types"] = scope
+                    del routine["variables"][start:]
+                if strings:
+                    strings.finish(len(stack))
                 controls.pop(len(stack), None)
+                loops.pop(len(stack), None)
             elif key == "DECLARE":
+                if strings:
+                    strings.enter_scope(len(stack))
                 start = len(routine["variables"])
+                outer = routine["_types"].copy()
                 end = self.declarations(routine, index + 1, routines, nesting)
                 if self.key(end) == "BEGIN":
-                    variable_scopes[len(stack)] = start
+                    variable_scopes[len(stack)] = (start, outer)
                 else:
                     del routine["variables"][start:]
+                    routine["_types"] = outer
             elif key == "BEGIN":
                 stack.append("BEGIN")
             elif key in {"IF", "ELSIF", "WHEN"}:
@@ -335,16 +666,34 @@ class _Extractor:
                     end = loop + 1 if self.key(loop) == "LOOP" else loop
                 if key != "FORALL":
                     stack.append("LOOP")
+                    if key == "FOR" and self.identifier(index + 1):
+                        if self.key(index + 1) in routine["_types"]:
+                            variable_scopes[len(stack) - 1] = len(routine["variables"]), routine["_types"].copy()
+                            routine["_types"][self.key(index + 1)] = None
+                        cursor = None
+                        # Accept only a whole row from one named relation.
+                        if ([self.key(i) for i in range(index + 2, index + 7)] == ["IN", "(", "SELECT", "*", "FROM"]
+                                and self.parens.get(index + 3) == loop - 1):
+                            table, tail = self.name(index + 7, loop - 1)
+                            if (table and self.key(tail) in {")", "WHERE", "ORDER"}
+                                    and self.seek(tail, {"UNION", "MINUS", "INTERSECT"}, loop - 1) == loop - 1):
+                                cursor = (table, self.line(index + 4), index)
+                        loops[len(stack) - 1] = (self.key(index + 1), cursor)
                 self.logic(routine, key, index, end, depth)
             elif key in _SQL_START:
                 end = self.seek(index + 1, {";"})
                 self.statement(routine, index, end, depth=depth)
+                if strings and key in {"SELECT", "WITH"}:
+                    strings.invalidate_into(index, end)
             elif key == "EXECUTE" and self.key(index + 1) == "IMMEDIATE":
                 end = self.seek(index + 2, {";"})
                 self.dynamic(routine, index, index + 2, end, depth)
+                strings.invalidate_into(index, end)
             elif key in _CURSOR_OPS:
                 end = self.seek(index + 1, {";"})
                 self.logic(routine, key, index, end, depth)
+                if strings and key == "FETCH":
+                    strings.invalidate_into(index, end)
                 if key == "OPEN":
                     for_index = self.seek(index + 1, {"FOR"}, end)
                     if for_index < end:
@@ -367,11 +716,25 @@ class _Extractor:
                 suffix = self.key(after_name)
                 if name and name not in _CALL_KEYWORDS and (after_name == end or (suffix == "(" and self.parens.get(after_name) == end - 1)):
                     self.call(routine, name, start, "statement", after_name if suffix == "(" else None)
+                    if name in {"DBMS_SQL.PARSE", "SYS.DBMS_SQL.PARSE"} and after_name in self.parens:
+                        args = self.split_args(after_name + 1, self.parens[after_name])
+                        if len(args) > 1:
+                            arg, stop = next(((a, b) for a, b in args if self.key(a) == "STATEMENT"
+                                              and self.key(a + 1) == "=>"), args[1])
+                            self.dynamic(routine, start, arg + (2 if self.key(arg + 1) == "=>" else 0), stop, depth)
+                    elif strings and after_name in self.parens:
+                        strings.call(name, after_name, start)
                     self.expressions(routine, after_name + 1, end)
                 elif start < end:
                     if self.seek(start, {":="}, end) < end:
                         self.logic(routine, "ASSIGN", start, end, depth)
+                        if strings and after_name == start + 1 and suffix == ":=":
+                            strings.assign(name, after_name + 1, end, self.line(start))
                     self.expressions(routine, start, end)
+            if loops:
+                for item in routine["calls"][start_call:] + routine["statements"][start_statement:]:
+                    if "_record_args" in item or "_record_fields" in item:
+                        item["_loops"] = dict(loops.values())
             if len(routine["statements"]) > start_statement:
                 active = [control for branch in controls.values() for control in branch]
                 if forall:
@@ -386,6 +749,8 @@ class _Extractor:
                 control = {"kind": key, "line": field["line"],
                            "text": caption if len(caption) <= 500 else caption[:499] + "…"}
                 level = len(stack) - 1
+                if strings and key != "FORALL":
+                    strings.start(key, level)
                 if key == "FORALL":
                     forall = control
                 elif key in {"WHEN", "ELSE", "ELSIF"}:
@@ -409,7 +774,8 @@ class _Extractor:
             key = self.key(index)
             if key in {"PROCEDURE", "FUNCTION"}:
                 end = self.routine(index, index, routine["name"], routines, nesting + 1,
-                                   outer_variables=routine["variables"])
+                                   outer_variables=routine["variables"], outer_types=routine["_types"],
+                                   outer_strings=routine.get("_dynamic"))
             elif key in {"LANGUAGE", "EXTERNAL", "WRAPPED"}:
                 break
             elif key == ";":
@@ -422,6 +788,15 @@ class _Extractor:
                     if (index + 1 < end and self.identifier(index)
                             and key not in {"PRAGMA", "TYPE", "SUBTYPE"} and self.key(index + 1) != "EXCEPTION"):
                         routine["variables"].append(key)
+                        routine["_types"][key] = self.declared_type(index + 1, end)
+                        if strings := routine.get("_dynamic"):
+                            strings.declare(key)
+                            init = self.seek(index + 1, {":=", "DEFAULT"}, end)
+                            if init < end:
+                                strings.assign(key, init + 1, end, self.line(index),
+                                               constant=self.key(index + 1) == "CONSTANT")
+                            elif routine["_types"][key] in {"VARCHAR", "VARCHAR2", "NVARCHAR2", "CLOB", "NCLOB"}:
+                                strings.initialize_null(key, self.line(index))
                     assignment = self.seek(index + 1, {":=", "DEFAULT"}, end)
                     if assignment < end:
                         self.expressions(routine, assignment + 1, end)
@@ -430,7 +805,7 @@ class _Extractor:
             index = max(index + 1, end)
         return index
 
-    def routine(self, start, kind_index, scope, routines, nesting=0, *, outer_variables=()):
+    def routine(self, start, kind_index, scope, routines, nesting=0, *, outer_variables=(), outer_types=(), outer_strings=None):
         if nesting > _MAX_NESTING:
             self.warn(start, "Nested routine limit reached. Subsequent declarations may be incomplete.")
             return self.seek(start, {"<SLASH>"})
@@ -446,14 +821,22 @@ class _Extractor:
             for param_start, param_end in self.split_args(after_name + 1, self.parens[after_name]):
                 parameters.append({
                     "name": self.key(param_start),
+                    "type": self.declared_type(param_start + 1, param_end),
                     "optional": self.seek(param_start + 1, {"DEFAULT", ":="}, param_end) < param_end,
                     "declaration": self.text(param_start, param_end),
                 })
+                type_start = param_start + 1 + (self.key(param_start + 1) == "IN")
+                table, tail = self.name(type_start, param_end)
+                if table and tail + 2 == param_end and self.key(tail) == "%" and self.key(tail + 1) == "ROWTYPE":
+                    parameters[-1]["row_table"] = table
         record = _new_routine(qualified_name, self.key(after_name - 1), kind, self.line(start),
                               signature=self.text(kind_index, head_end), parameters=parameters,
                               variables=[*outer_variables, *(parameter["name"] for parameter in parameters)],
+                              _types={**dict(outer_types), **{p["name"]: p["type"] for p in parameters}},
                               parameter_count=len(parameters),
                               required_parameter_count=sum(not parameter["optional"] for parameter in parameters))
+        if self.has_dynamic:
+            record["_dynamic"] = DynamicSQL(self, outer_strings, parameters)
         routines.append(record)
         head_tail = self.key(head_end)
         if head_tail == ";":
@@ -465,7 +848,12 @@ class _Extractor:
                 end = self.body(record, index, routines, nesting)
             elif self.key(index) in {"LANGUAGE", "EXTERNAL", "WRAPPED"}:
                 end = self.seek(index, {";"})
-                self.warn(index, f"No readable PL/SQL implementation for {qualified_name}.")
+                if self.key(index) == "LANGUAGE" and self.key(index + 1) in {"JAVA", "C"}:
+                    language = {"JAVA": "Java", "C": "C"}[self.key(index + 1)]
+                    self.warn(index, f"{qualified_name} calls {language} code. Its internal SQL is outside PL/SQL analysis.")
+                    self.warnings[-1].update(code="external_implementation", language=language)
+                else:
+                    self.warn(index, f"No readable PL/SQL implementation for {qualified_name}.")
             else:
                 end = index
                 self.warn(start, f"No executable body located for {qualified_name}.")
@@ -486,7 +874,11 @@ class _Extractor:
         units.append(unit)
         if self.key(header_end) in {"AS", "IS"}:
             init = _new_routine(f"{name}.<INITIALIZATION>", "<INITIALIZATION>", "INITIALIZATION", self.line(header_end))
+            if self.has_dynamic:
+                init["_dynamic"] = DynamicSQL(self)
             cursor = self.declarations({**init, "name": name}, header_end + 1, unit["routines"], 0)
+            if not is_body:
+                unit["public_variables"] = tuple(init["variables"])
             if self.key(cursor) == "BEGIN":
                 init["line"] = self.line(cursor)
                 end = self.body(init, cursor, unit["routines"], 0)
@@ -532,8 +924,11 @@ class _Extractor:
                 name = f"<ANONYMOUS:{self.line(start)}>"
                 routine = _new_routine(name, name, "ANONYMOUS", self.line(start))
                 routines = [routine]
+                if self.has_dynamic:
+                    routine["_dynamic"] = DynamicSQL(self)
                 begin = self.declarations(routine, cursor + 1, routines, 0) if key == "DECLARE" else cursor
                 end = self.body(routine, begin, routines, 0) if self.key(begin) == "BEGIN" else begin
+                self.anonymous_end = end
                 routine["end_line"] = self.line(max(start, end - 1))
                 units.append({"name": name, "kind": "ANONYMOUS", "line": routine["line"],
                               "end_line": routine["end_line"], "routines": routines})
@@ -542,6 +937,15 @@ class _Extractor:
             cursor = max(end, start + 1)
         if not units:
             self.warn(0, "No Oracle package, procedure, function, or anonymous PL/SQL block found.")
+        for unit in units:
+            if self.has_dynamic:
+                self.trace_sql_arguments(unit)
+                for routine in unit["routines"]:
+                    self.expand_blocks(routine)
+            _trace_cursor_records(unit)
+            for routine in unit["routines"]:
+                routine.pop("_dynamic", None)
+                routine.pop("_types", None)
         return {"units": units, "warnings": self.warnings}
 
 

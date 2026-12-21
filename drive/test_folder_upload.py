@@ -16,7 +16,9 @@ class FolderUploadTests(TestCase):
     def setUp(self):
         temporary = self.enterContext(TemporaryDirectory())
         self.root = Path(temporary)
-        self.enterContext(override_settings(DRIVE_STORAGE_ROOT=self.root))
+        self.enterContext(override_settings(
+            DRIVE_STORAGE_ROOT=self.root, DRIVE_RECOVERY_ROOT=self.enterContext(TemporaryDirectory()),
+        ))
         self.owner = get_user_model().objects.create_user("folder-owner")
         self.client.force_login(self.owner)
 

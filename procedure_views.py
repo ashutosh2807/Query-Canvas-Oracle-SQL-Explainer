@@ -11,8 +11,9 @@ from django.shortcuts import render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
-from etl.oracle import OracleConfigurationError, OracleOperationError, oracle_profiles
-from etl.procedure_catalog_cache import load_procedure_snapshot
+from etl.oracle import OracleConfigurationError, OracleOperationError, oracle_profiles, _open_profile
+from etl.procedure_catalog_cache import load_procedure_snapshot, _resolve_profile
+from oracle_containers import list_containers
 from organization.access import can_analyze_procedures, can_manage
 from organization.models import Section
 from oracle_procedure_catalog import list_oracle_schemas, load_oracle_procedure_catalog
@@ -91,6 +92,22 @@ def workspace_files(payload):
 @procedure_admin
 @require_GET
 @never_cache
+def procedure_containers(request):
+    if not can_manage(request.user, Section.FLOW):
+        raise PermissionDenied("Oracle container lookup requires a Flow Manager admin role.")
+    try:
+        profile, _ = _resolve_profile(request.GET.get("oracle_profile", ""))
+        with _open_profile(profile, probe=True) as session:
+            return JsonResponse(list_containers(session))
+    except OracleConfigurationError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    except OracleOperationError as exc:
+        return JsonResponse({"error": str(exc)}, status=502)
+
+
+@procedure_admin
+@require_GET
+@never_cache
 def procedure_schemas(request):
     if not can_manage(request.user, Section.FLOW):
         raise PermissionDenied("Oracle schema lookup requires a Flow Manager admin role.")
@@ -120,10 +137,11 @@ def _analyze_catalog(name, profile, schemas):
     catalog = load_oracle_procedure_catalog(name, schemas, profile=profile)
     catalog_inputs = {argument: catalog[key] for key, argument in (
         ("synonyms", "private_synonyms"), ("objects", "catalog_objects"),
-        ("dependencies", "catalog_dependencies"), ("definitions", "catalog_definitions"),
+        ("dependencies", "catalog_dependencies"), ("definitions", "catalog_definitions"), ("columns", "catalog_columns"),
+        ("type_methods", "catalog_type_methods"),
     ) if key in catalog}
     result = analyze_procedure_workspace(catalog["files"], home_schema=schemas[0], schemas=schemas, **catalog_inputs)
-    result["catalog"] = {"files": catalog["files"], "warnings": catalog["warnings"], "lineage_version": 1}
+    result["catalog"] = {"files": catalog["files"], "warnings": catalog["warnings"], "lineage_version": 4}
     if catalog.get("errors"):
         result["catalog"]["errors"] = catalog["errors"]
     if "objects" in catalog:

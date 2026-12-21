@@ -363,8 +363,16 @@ test("admins trace tables first and open source evidence without leaving the gra
                 ]},
             ];
             for (let batch = 0; batch < 100; ++batch) {
-                events.push({type:"batch", objects:Array.from({length:200}, (_,i) =>
-                    ["OWNER_" + batch,"TABLE_" + i,"TABLE"])});
+                // 20,000 source tables feed 2,500 writes to one high-degree target.
+                const objects = Array.from({length:200}, (_,i) => ["OWNER_" + batch,"TABLE_" + i,"TABLE"]);
+                const edges = [];
+                for (let i = 0; i < 25; ++i) {
+                    const writer = ["TRREPS","DAILY_LOAD · INSERT (line " + (batch * 25 + i + 1) + ")","STATEMENT"];
+                    edges.push(["TRREPS","DAILY_LOAD","PROCEDURE",...writer,"Contains"]);
+                    for (const input of objects.slice(8 * i, 8 * i + 8)) edges.push([...input,...writer,"Reads"]);
+                    edges.push([...writer,"TRREPS","DAILY_TOTALS","TABLE","Writes"]);
+                }
+                events.push({type:"batch", objects, edges});
             }
             events.push({type:"done",completed:243,total:243,cached:0,partial:false});
             await route.fulfill({contentType:"application/x-ndjson", body:events.map(e=>JSON.stringify(e)).join("\n")+"\n"});
@@ -373,7 +381,7 @@ test("admins trace tables first and open source evidence without leaving the gra
         await page.locator("#mapStatus").filter({hasText:"243 of 243 schemas loaded"}).waitFor();
         assert.deepEqual(mapRequest.schemas, all.names);
         assert.equal(mapRequest.include_system, false);
-        assert.match(await page.locator("#mapSummary").textContent(), /20.?007 nodes · 6 links/);
+        assert.match(await page.locator("#mapSummary").textContent(), /22.?509 nodes · 25.?006 links/);
         assert.equal(await page.locator("#mapSchemas").getAttribute("aria-pressed"), "true");
         await page.locator("#mapObjects").click();
         await page.locator("#mapHint").filter({hasText:"Grouped"}).waitFor();
@@ -410,6 +418,21 @@ test("admins trace tables first and open source evidence without leaving the gra
         await ask.press("Enter");
         await mapAnswer.getByRole("button", {name:"View path"}).click();
         await page.locator("#mapFocus").filter({hasText:/Source path.*6 nodes/}).waitFor();
+        await page.locator("#mapExplain").click();
+        await ask.fill("What populates TRREPS.DAILY_TOTALS?");
+        await ask.press("Enter");
+        await mapAnswer.locator(".le-answer").filter({hasText:"2500 INSERT"}).waitFor();
+        assert.equal(await mapAnswer.locator(".le-item").count(), 8);
+        await mapAnswer.getByRole("button", {name:"Where does it start?"}).click();
+        await mapAnswer.locator(".le-answer").filter({hasText:/20.?000 earliest known sources/}).waitFor();
+        await mapAnswer.getByRole("button", {name:"Next", exact:true}).click();
+        await mapAnswer.locator(".le-pager").filter({hasText:/9–16 of 20.?000/}).waitFor();
+        assert.equal(await mapAnswer.locator(".le-path").count(), 8);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
+        await mapAnswer.getByRole("button", {name:"View graph"}).click();
+        await page.locator("#mapFocus").filter({hasText:/Upstream data.*22.?501 nodes/}).waitFor();
+        await page.locator("#mapFit").click();
+        await page.locator("#mapHint").filter({hasText:"Grouped"}).waitFor();
         await page.reload();
         await page.locator("#procedureOracleProfile").selectOption(catalogProfile);
         assert.deepEqual(await selection(), all);
@@ -430,5 +453,139 @@ test("admins trace tables first and open source evidence without leaving the gra
         await dialog.getByRole("button", { name: "Cancel" }).click();
         assert.deepEqual(await selection(), subset);
     }
+    assert.deepEqual(errors, []);
+});
+
+test("one map keeps identical names in two containers separate and flags a closed PDB", {
+    skip: !user || !password || !process.env.QUERYCANVAS_PROCEDURE_CATALOG_FIXTURE,
+    timeout: 35_000
+}, async t => {
+    const browser = await chromium.launch({channel:process.env.QUERYCANVAS_BROWSER_CHANNEL || "chrome", headless:true});
+    t.after(() => browser.close());
+    const page = await browser.newPage({viewport:{width:1920,height:940}});
+    page.setDefaultTimeout(7000);
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    const containers = ["CDB$ROOT", "RETAIL", "CLOSED"];
+    let request, evidence;
+    await page.route("**/procedures/containers/**", route => route.fulfill({json:{current:containers[0], containers}}));
+    await page.context().route("**/procedures/map/", route => {
+        request = route.request().postDataJSON();
+        const events = [{type:"start",total:3}];
+        for (const [index,name] of containers.entries()) {
+            events.push({type:"container",name,index:index+1,total:3});
+            if (name === "CLOSED") {
+                events.push({type:"warning",message:"Skipped CLOSED. Closed (ORA-65024).",partial:true});
+                continue;
+            }
+            const owner = name + ".REPORTS";
+            events.push({type:"schema",owner,index:1,total:1}, {
+                type:"batch", objects:[[owner,"V_TOTALS","VIEW"]],
+                definitions:[[owner,"V_TOTALS","VIEW","a".repeat(64)]],
+                edges:[[owner,"INPUT_" + index,"TABLE",owner,"V_TOTALS","VIEW","View input"]]
+            });
+        }
+        events.push({type:"done",completed:2,total:2,containers:3,loaded_containers:2,cached:0,
+            partial:true,skipped:["CLOSED"],closed:["CLOSED"]});
+        return route.fulfill({contentType:"application/x-ndjson",body:events.map(e => JSON.stringify(e)).join("\n")+"\n"});
+    });
+    await page.route("**/procedures/evidence/", route => {
+        evidence = route.request().postDataJSON();
+        return route.fulfill({json:{text:"SELECT id FROM input_1"}});
+    });
+    const el = id => page.locator("#" + id);
+    await page.goto(app + "/procedures/");
+    await el("username").fill(user);
+    await el("password").fill(password);
+    await page.locator("form button[type=submit]").click();
+    await page.waitForURL("**/procedures/");
+    assert.ok((await el("procedureWorkbench").boundingBox()).width >= 1900);
+    await el("procedureOracleProfile").selectOption(process.env.QUERYCANVAS_PROCEDURE_CATALOG_FIXTURE);
+    await el("procedureChooseContainers").click();
+    await el("procedureSelectAllContainers").click();
+    await el("procedureApplyContainers").click();
+    assert.equal(await el("procedureChooseSchemas").isVisible(), false);
+    await el("procedureAnalyzeCatalog").click();
+    await el("mapStatus").filter({hasText:"Skipped CLOSED (closed)"}).waitFor();
+    assert.deepEqual(request.containers, containers);
+    assert.equal(request.include_system, false);
+    assert.match(await el("mapSummary").textContent(), /4 nodes · 2 links/);
+    await el("mapList").getByRole("button",{name:"RETAIL.REPORTS.V_TOTALS · VIEW"}).waitFor();
+    await el("mapList").getByRole("button",{name:"CDB$ROOT.REPORTS.V_TOTALS · VIEW"}).waitFor();
+    assert.match(await el("mapNotices").textContent(), /ORA-65024/);
+    await el("mapExplain").click();
+    const answer = el("mapExplanation");
+    const ask = answer.getByLabel("Object name or lineage question");
+    await ask.fill("What populates REPORTS.V_TOTALS?");
+    await ask.press("Enter");
+    await answer.locator(".le-choices button").filter({hasText:"RETAIL.REPORTS.V_TOTALS"}).click();
+    await answer.getByRole("button",{name:"Inspect SQL from Oracle"}).click();
+    await answer.locator("pre").filter({hasText:"input_1"}).waitFor({state:"attached"});
+    assert.equal(evidence.container,"RETAIL");
+    assert.equal(evidence.owner,"REPORTS");
+    assert.doesNotMatch(await answer.textContent(), /INPUT_0/);
+    await el("procedureChooseContainers").click();
+    await el("procedureDefaultContainer").click();
+    assert.equal(await el("procedureChooseSchemas").isVisible(), true);
+    assert.equal(await el("procedureMap").isVisible(), false);
+    assert.deepEqual(errors, []);
+});
+
+test("generated SQL exposes separate alternatives, runtime values and source navigation", {
+    skip: !user || !password, timeout: 35_000
+}, async t => {
+    const browser = await chromium.launch({channel:process.env.QUERYCANVAS_BROWSER_CHANNEL || "chrome", headless:true});
+    t.after(() => browser.close());
+    const page = await browser.newPage({viewport:{width:1440,height:900}});
+    page.setDefaultTimeout(8000);
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(app + "/procedures/");
+    await page.locator("#username").fill(user);
+    await page.locator("#password").fill(password);
+    await page.locator("form button[type=submit]").click();
+    await page.waitForURL("**/procedures/");
+    const source = `PROCEDURE build_report(p_kind NUMBER, p_id NUMBER) IS
+  v_source VARCHAR2(50);
+  v_sql CLOB;
+BEGIN
+  IF p_kind = 1 THEN v_source := 'stage.current_data';
+  ELSE v_source := 'stage.past_data';
+  END IF;
+  v_sql := 'insert into daily_report(id) select id from ' || v_source || ' where id=' || p_id;
+  EXECUTE IMMEDIATE v_sql;
+  EXECUTE IMMEDIATE q'[BEGIN
+    IF :flag = 1 THEN
+      INSERT INTO final_report(id) SELECT id FROM daily_report;
+      INSERT INTO final_report(id) SELECT id FROM archived_report;
+    END IF;
+  END;]' USING p_kind;
+END;`;
+    await page.locator("#procedureLocalFiles").setInputFiles({
+        name:"generated.prc", mimeType:"text/plain", buffer:Buffer.from(source)
+    });
+    await page.locator("#procedureAnalyzeButton").click();
+    await page.locator("#procedureStatus").filter({hasText:"Workspace analyzed."}).waitFor();
+    await page.locator("#procedureTableSearch").fill("daily_report");
+    await page.locator("#procedureTableSearch").press("Enter");
+    await page.locator('[data-procedure-view="explain"]').click();
+    const panel = page.locator("#procedureResults .lineage-explainer");
+    await panel.getByText(/Alternative 2 of 2/).waitFor();
+    assert.match(await panel.textContent(), /STAGE\.CURRENT_DATA/);
+    assert.match(await panel.textContent(), /STAGE\.PAST_DATA/);
+    assert.equal(await panel.locator(".le-dynamic[data-partial=true]").count(), 2);
+    assert.match(await panel.textContent(), /:qc_dynamic_1 ← P_ID/);
+    await page.locator("#procedureTableSearch").fill("final_report");
+    await page.locator("#procedureTableSearch").press("Enter");
+    await panel.getByText(/Generated block · line 3/).waitFor();
+    assert.match(await panel.textContent(), /DAILY_REPORT/);
+    assert.match(await panel.textContent(), /Generated block · line 2/);
+    assert.match(await panel.textContent(), /Generated block · line 4 · statement 2/);
+    assert.equal(await panel.getByRole("button", {name:"Line 2",exact:true}).count(), 0);
+    await page.locator("#procedureTableSearch").fill("daily_report");
+    await page.locator("#procedureTableSearch").press("Enter");
+    await panel.getByRole("button", {name:"Line 8",exact:true}).first().click();
+    const selected = await page.locator("#procedureSource").evaluate(el => el.value.slice(el.selectionStart,el.selectionEnd));
+    assert.match(selected, /v_sql := 'insert into daily_report/);
     assert.deepEqual(errors, []);
 });

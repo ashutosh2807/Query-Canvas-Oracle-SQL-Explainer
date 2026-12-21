@@ -9,11 +9,12 @@ from itertools import batched
 from pathlib import Path, PurePath
 
 from django.conf import settings
-from django.db import connection, transaction
+from django.db import DatabaseError, connection, transaction
 from django.db.models import F
 
 from .file_types import is_editable_text
 from .models import DRIVE_SECTION, ROOT_FOLDERS, Entry, FileVersion, Kind, StorageQuota, default_quota
+from . import recovery
 
 
 logger = logging.getLogger(__name__)
@@ -53,28 +54,66 @@ def parse_id(value):
 
 
 def storage_root():
-    root = Path(getattr(settings, "DRIVE_STORAGE_ROOT", settings.BASE_DIR / ".private-drive"))
-    root.mkdir(parents=True, exist_ok=True)
+    root = Path(settings.DRIVE_STORAGE_ROOT)
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
     return root
 
 
 def blob_path(blob_id):
-    return storage_root() / blob_id.hex
+    return Path(settings.DRIVE_STORAGE_ROOT) / blob_id.hex
+
+
+def open_blob(entry):
+    """Open an authorized file or revision. Repair a missing primary before serving any bytes."""
+    if not entry.blob_id:
+        raise DriveError("Open a file to use this action.")
+    path = blob_path(entry.blob_id)
+    try:
+        stream = path.open("rb")
+    except FileNotFoundError:
+        try:
+            recovery.restore_missing(entry.blob_id, path, entry.size)
+            stream = path.open("rb")
+        except (FileNotFoundError, recovery.InvalidCopy) as exc:
+            logger.error("Drive blob %s unavailable (%s)", entry.blob_id, type(exc).__name__)
+            raise DriveError("The file contents are unavailable.", 404, code="blob_missing") from exc
+    if os.fstat(stream.fileno()).st_size != entry.size:
+        stream.close()
+        raise DriveError("The stored file size differs from the saved size. Check the file before editing.",
+                         409, code="blob_missing")
+    return stream
 
 
 def remove_blob(blob_id):
     if blob_id is None:
         return
+    remove_unreferenced([blob_id])
+
+
+def remove_unreferenced(blob_ids):
+    # A post-commit callback can raise even though the entries were committed.
+    # Keep both copies if a reference survives or the database cannot confirm deletion.
+    pending = set(blob_ids) - {None}
     try:
-        blob_path(blob_id).unlink(missing_ok=True)
-    except OSError:
-        logger.exception("Could not remove unreferenced drive blob %s", blob_id)
+        for batch in batched(tuple(pending), 500):
+            for model in (Entry, FileVersion):
+                pending.difference_update(model.objects.filter(blob_id__in=batch).values_list("blob_id", flat=True))
+    except DatabaseError:
+        logger.exception("Could not verify Drive references. Keeping staged files.")
+        return
+    for blob_id in pending:
+        for path in (blob_path(blob_id), recovery.recovery_path(blob_id)):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                logger.exception("Could not remove unreferenced Drive file %s", path)
+        logger.info("Retired unreferenced Drive blob %s", blob_id)
 
 
 def stage_blob(chunks, max_bytes, *, validate=None, checkpoint=None):
     """Write to a private temporary name until the full upload is present."""
     blob_id = uuid.uuid4()
-    path = blob_path(blob_id)
+    path = storage_root() / blob_id.hex
     temporary = path.with_suffix(".pending")
     size = 0
     try:
@@ -86,9 +125,19 @@ def stage_blob(chunks, max_bytes, *, validate=None, checkpoint=None):
                 if size > max_bytes:
                     raise DriveError("This upload exceeds its size or workspace quota limit.", 413)
                 stream.write(chunk)
+            stream.flush()
+            os.fsync(stream.fileno())
         if validate is not None:
             validate(temporary, size)
-        os.replace(temporary, path)
+        try:
+            recovery.protect(blob_id, temporary, size, checkpoint=checkpoint)
+        except recovery.InvalidCopy as exc:
+            raise DriveError("The file changed during upload. Please retry.", 409) from exc
+        try:
+            os.replace(temporary, path)
+        except Exception:
+            recovery.recovery_path(blob_id).unlink(missing_ok=True)
+            raise
     finally:
         temporary.unlink(missing_ok=True)
     return blob_id, size
@@ -205,18 +254,13 @@ def available_copy_name(entry, used):
 
 
 def copy_blob(entry, *, checkpoint=None):
-    source = blob_path(entry.blob_id)
-    copied_id = uuid.uuid4()
-    try:
-        # Files are immutable. A hard link gives the copy an independent storage path.
-        os.link(source, blob_path(copied_id))
-        return copied_id
-    except OSError:
-        try:
-            with source.open("rb") as stream:
-                return stage_blob(iter(lambda: stream.read(1024 ** 2), b""), entry.size, checkpoint=checkpoint)[0]
-        except FileNotFoundError as exc:
-            raise DriveError("A selected file's contents are unavailable.", 404) from exc
+    def check_size(path, size):
+        if size != entry.size:
+            raise DriveError("A source file changed while copying. Please retry.", 409)
+
+    with open_blob(entry) as stream:
+        return stage_blob(iter(lambda: stream.read(recovery.CHUNK), b""), entry.size,
+                          validate=check_size, checkpoint=checkpoint)[0]
 
 
 def transfer_subtrees(selected_ids, parent, authorize, operation):
@@ -321,8 +365,7 @@ def transfer_entries(selected, parent, owner_id, *, copying, authorize, receipt=
                 receipt.complete(roots, parent)
             return roots
     except Exception:
-        for copied_blob in blobs.values():
-            remove_blob(copied_blob)
+        remove_unreferenced(blobs.values())
         raise
 
 
@@ -441,8 +484,7 @@ def create_entries(owner_id, section, parent, specs, *, authorize=None, actor=No
                 receipt.complete(entries, parent)
             return entries
     except Exception:
-        for _, record in staged:
-            remove_blob(record["blob_id"])
+        remove_unreferenced(record["blob_id"] for _, record in staged)
         raise
 
 
@@ -461,11 +503,7 @@ def history_byte_limit():
 
 
 def remove_blobs_on_commit(blob_ids):
-    def remove_blobs():
-        for blob_id in blob_ids:
-            remove_blob(blob_id)
-
-    transaction.on_commit(remove_blobs)
+    transaction.on_commit(lambda: remove_unreferenced(blob_ids))
 
 
 def prune_versions(versions):
@@ -522,9 +560,11 @@ def matches_blob(entry, content):
     if len(content) != entry.size:
         return False
     try:
-        with blob_path(entry.blob_id).open("rb") as stream:
+        with open_blob(entry) as stream:
             return stream.read(entry.size + 1) == content
-    except FileNotFoundError:
+    except DriveError as exc:
+        if exc.code != "blob_missing":
+            raise
         return False
 
 

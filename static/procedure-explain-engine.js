@@ -3,6 +3,7 @@
     "use strict";
 
     const pageSize = 8;
+    const linkPageSize = 12;
     const cached = new WeakMap();
     const nameOf = node => node.owner ? node.owner + "." + node.name : node.name;
     const count = (n, one, many = one + "s") => n.toLocaleString() + " " + (n === 1 ? one : many);
@@ -22,20 +23,37 @@
         return nodes.length > 2 ? first.join(", ") + " and " + (nodes.length - 2) + " more" : first.join(" and ");
     }
 
+    // A single fan-in statement may have more inputs than the rest of
+    // the answer combined. Send only the visible links to the document.
+    function linkPage(graph, nodes, offset = 0) {
+        return {offset, pageSize:linkPageSize, total:nodes.length,
+            items:nodes.slice(offset, offset + linkPageSize).map(node => graph.info(node))};
+    }
+
+    function related(graph, node) {
+        const inputs = [], existing = [], targets = [], aliases = [];
+        for (const {label, source} of node.incoming) {
+            if (label === "Reads") inputs.push(source);
+            if (label === "Existing rows") existing.push(source);
+        }
+        for (const {label, target} of node.outgoing) {
+            if (writeLabels.has(label)) (target.kind === "SYNONYM" ? aliases : targets).push(target);
+        }
+        return {inputs, existing, targets, aliases};
+    }
+
     function statement(graph, node, type = "statement") {
         const parent = node.incoming.find(edge => edge.label === "Contains")?.source;
         const label = statementLabel.exec(node.name);
         const evidence = node.evidence || {};
         const line = evidence.line || label?.[3];
         const writer = evidence.routine || (parent ? nameOf(parent) : label ? nameOf({...node, name:label[1]}) : nameOf(node));
-        const inputs = node.incoming.filter(e => e.label === "Reads").map(e => e.source);
-        const existing = node.incoming.filter(e => e.label === "Existing rows").map(e => e.source);
+        const {inputs, existing, targets, aliases} = related(graph, node);
         const writes = node.outgoing.filter(e => writeLabels.has(e.label));
-        const aliases = writes.filter(e => e.target.kind === "SYNONYM").map(e => e.target);
-        const targets = writes.filter(e => e.target.kind !== "SYNONYM").map(e => e.target);
         const destination = inputList(targets.length ? targets : aliases);
         const action = operation(node) || (writes[0]?.label === "Deletes" ? "DELETE" : "SQL");
-        const title = [writer, line && "line " + line, label?.[4] && "#" + label[4]].filter(Boolean).join(" · ");
+        const title = [writer, line && "line " + line,
+            !evidence.dynamic_sql?.variants && label?.[4] && "#" + label[4]].filter(Boolean).join(" · ");
         const sentences = [];
         if (destination) {
             const verb = {
@@ -52,14 +70,24 @@
             }
         }
         if (inputs.length) {
-            sentences.push((action === "DELETE" ? "The deletion reads " : "Reads ") + inputList(inputs) + ".");
+            const verb = evidence.record_inputs?.length ? "Uses cursor rows from " :
+                action === "DELETE" ? "The deletion reads " : "Reads ";
+            sentences.push(verb + inputList(inputs) + ".");
+        } else if (evidence.dynamic_sql?.resolution === "partial") {
+            sentences.push("No table input could be confirmed from the available SQL fragments.");
         } else if (!destination || writes.some(population)) {
             sentences.push(existing.length ? "No other table input was identified." : "No table input was identified.");
         }
         return {type, title, action, explanation:sentences.join(" "), node:graph.info(node),
-            routine:parent && graph.info(parent), evidence:{...evidence, kind:action, routine:writer, line:line && Number(line)},
-            sources:inputs.map(n => graph.info(n)), existing:existing.map(n => graph.info(n)),
-            targets:targets.map(n => graph.info(n)), aliases:aliases.map(n => graph.info(n))};
+            routine:parent && graph.info(parent), evidence:{kind:action, routine:writer, line:line && Number(line),
+                controls:evidence.controls, text:evidence.text, notes:evidence.notes, warning:evidence.warning,
+                record_inputs:evidence.record_inputs,
+                file_id:evidence.file_id, file_name:evidence.file_name, dynamic:evidence.dynamic, dynamic_sql:evidence.dynamic_sql,
+                statement_hash:evidence.statement_hash, unit_name:evidence.unit_name, unit_kind:evidence.unit_kind,
+                write_details:evidence.write_details,
+                column_lineage:evidence.write_details?.length ? undefined : evidence.column_lineage?.slice(0,129)},
+            inputs:linkPage(graph,inputs), existing:linkPage(graph,existing),
+            targets:linkPage(graph,targets), aliases:linkPage(graph,aliases)};
     }
 
     function dependency(graph, edge) {
@@ -92,7 +120,10 @@
         }
         if (populationSteps.length) {
             const writers = new Set(), sources = new Set(), operations = new Map();
+            let alternatives = false, partial = false;
             for (const step of populationSteps) {
+                if (step.evidence?.dynamic_sql?.variants > 1) alternatives = true;
+                if (step.evidence?.dynamic_sql?.resolution === "partial") partial = true;
                 const action = operation(step) || "write";
                 operations.set(action, (operations.get(action) || 0) + 1);
                 for (const input of step.incoming) {
@@ -102,8 +133,12 @@
             }
             const kinds = [...operations].map(([kind, n]) => n + " " + kind).join(", ");
             const who = writers.size ? inputList([...writers]) : "The loaded SQL";
-            facts.push(who + (writers.size > 1 ? " write to " : " writes to ") + nameOf(subject) + " (" + kinds + ").");
-            if (sources.size) facts.push("These statements read " + inputList([...sources]) + ".");
+            const conditional = alternatives || partial;
+            const verb = conditional ? " can write to " : writers.size > 1 ? " write to " : " writes to ";
+            facts.push(who + verb + nameOf(subject) + " (" + kinds + ").");
+            if (sources.size) facts.push((conditional ? "Possible inputs include " : "These statements read ") + inputList([...sources]) + ".");
+            if (alternatives) facts.push("The SQL used depends on which branch runs.");
+            if (partial) facts.push("Runtime input may add other dependencies.");
         }
         if (changes.length) facts.push("The scan also found " + count(changes.length, "other change") + " listed separately below.");
         let summary = facts.join(" ");
@@ -189,6 +224,7 @@
                 ref.external && node.owner !== "PUBLIC" ? "This schema is outside the loaded selection." :
                 node.kind === "SYNONYM" ? "The synonym target is unavailable." :
                 node.kind.includes("VIEW") ? "No defining input was found for this view." :
+                node.evidence?.dynamic_sql?.resolution === "partial" ? "The trace stops at SQL assembled with runtime input." :
                 node.kind === "STATEMENT" ? "No earlier table input was identified for this SQL statement." :
                 "No earlier writer was identified in the loaded sources.";
             return {type:"path", title:nameOf(node), explanation, node:ref, ...pathInfo(graph, node, next, distance, false)};
@@ -237,8 +273,11 @@
         }};
     }
 
-    function queryLineage(graph, {id, question, offset = 0}) {
+    function queryLineage(graph, {id, question, offset = 0, links}) {
         const subject = graph.get(id);
+        if (subject?.kind === "STATEMENT" && ["inputs", "existing", "targets", "aliases"].includes(links)) {
+            return linkPage(graph, related(graph, subject)[links], offset);
+        }
         const build = {writers, origins, impact, routine}[question];
         if (!subject || subject.members || !build) throw new Error("Choose a database object and a lineage question.");
         let answer = cached.get(graph);

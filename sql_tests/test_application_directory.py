@@ -16,7 +16,9 @@ from organization.models import Role, Section
 class ApplicationDirectoryTests(TestCase):
     def setUp(self):
         root = self.enterContext(TemporaryDirectory())
-        self.enterContext(override_settings(DRIVE_STORAGE_ROOT=root))
+        self.enterContext(override_settings(
+            DRIVE_STORAGE_ROOT=root, DRIVE_RECOVERY_ROOT=self.enterContext(TemporaryDirectory()),
+        ))
         users = get_user_model()
         self.owner = users.objects.create_user("analyst", password="Tester-only-password-624!")
         self.outsider = users.objects.create_user("outsider")

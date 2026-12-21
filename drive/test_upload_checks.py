@@ -29,7 +29,10 @@ class UploadChecksTests(TestCase):
         private = TemporaryDirectory()
         self.addCleanup(private.cleanup)
         self.root = Path(private.name)
-        settings = override_settings(DRIVE_STORAGE_ROOT=self.root, DRIVE_DEFAULT_QUOTA_BYTES=1024 ** 2)
+        settings = override_settings(
+            DRIVE_STORAGE_ROOT=self.root, DRIVE_RECOVERY_ROOT=self.enterContext(TemporaryDirectory()),
+            DRIVE_DEFAULT_QUOTA_BYTES=1024 ** 2,
+        )
         self.enterContext(settings)
         self.owner = get_user_model().objects.create_user("upload-owner")
         self.reader = get_user_model().objects.create_user("upload-reader")

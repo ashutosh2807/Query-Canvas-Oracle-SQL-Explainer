@@ -47,6 +47,14 @@ class ProcedureCatalogTests(TestCase):
         opened = self.enterContext(patch.object(catalog, "_open_profile", return_value=nullcontext(session)))
         return metadata, queries, opened
 
+    def test_column_budget_never_returns_partial_table_columns(self):
+        metadata, queries, opened = self.oracle_fixture()
+        metadata["REPORTS", "ALL_TAB_COLUMNS"] = [("A", "ID"), ("B", "AA"), ("B", "BB")]
+        session = opened.return_value.__enter__()
+        columns = catalog.read_procedure_columns(session, "REPORTS", ["A", "B"], limit=2)
+        self.assertEqual(columns, {"A": ["ID"]})
+        self.assertIn("ORDER BY table_name, column_id", queries[-1][0])
+
     def test_discovery_lists_current_schema_first_with_accessible_object_owners(self):
         _, queries, opened = self.oracle_fixture(visible=("Ops.West", "SYS", "REPORTS", "PUBLIC"))
         self.assertEqual(catalog.list_oracle_schemas("warehouse"), {

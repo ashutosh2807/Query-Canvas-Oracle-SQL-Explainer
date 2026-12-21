@@ -8,9 +8,11 @@ from collections import Counter
 from hashlib import sha256
 from itertools import groupby, islice
 import re
+from time import monotonic
 
 from etl.oracle import OracleOperationError
-from oracle_procedure_catalog import _MVIEW_SQL, _VIEW_SQL
+from oracle_procedure_catalog import _MVIEW_SQL, _VIEW_SQL, read_procedure_columns
+from oracle_dynamic_sql import analysis_text, runtime_name
 from oracle_procedure_lineage import MAX_SQL_SIZE, _display_identifier, _names, _sql_lineage
 from oracle_procedure_parser import _tokenize, parse_procedure_source
 from oracle_procedure_writes import write_details
@@ -114,6 +116,20 @@ class _Relations:
         self.lookup_error = None
         self.excluded = getattr(session, "_map_excluded_owners", set())
         self.alias_visibility = {}
+        self.columns = {}
+        self.column_deadline = None
+
+    def insert_columns(self, key):
+        """Only enrich implicit local targets, with a per-owner lookup budget."""
+        owner, table = key
+        if owner not in (None, self.owner) or self.types.get(table) not in {"TABLE", "VIEW", "MATERIALIZED VIEW"}:
+            return None
+        if self.column_deadline is None:
+            self.column_deadline = monotonic() + 3
+        if table not in self.columns and len(self.columns) < 64 and monotonic() < self.column_deadline:
+            fields = read_procedure_columns(self.session, self.owner, [table], deadline=self.column_deadline)
+            self.columns[table] = fields.get(table)
+        return self.columns.get(table)
 
     def _public(self, name):
         # Read once per scan session, and emit only referenced aliases in
@@ -200,7 +216,7 @@ class _Relations:
             node = self.node(*self.aliases[key])
 
 
-def _statement_evidence(unit, routine, statement, digest, warnings, hidden_target):
+def _statement_evidence(unit, routine, statement, digest, warnings, hidden_target, relations):
     """Only send names and source coordinates in the map. SQL stays in Oracle."""
     owner, name, kind = unit
     sql = statement["sql"]
@@ -211,6 +227,9 @@ def _statement_evidence(unit, routine, statement, digest, warnings, hidden_targe
     }
     if statement.get("dynamic"):
         evidence["dynamic"] = True
+        evidence["dynamic_sql"] = statement["dynamic_sql"]
+    if statement.get("record_inputs"):
+        evidence["record_inputs"] = statement["record_inputs"]
     notes = []
     if any(code in {"analysis_limit", "sql_lineage_failed"} for code, _ in warnings):
         notes.append("Only part of the statement could be traced.")
@@ -218,8 +237,16 @@ def _statement_evidence(unit, routine, statement, digest, warnings, hidden_targe
         notes.append("A destination is outside the selected map.")
     elif statement["kind"] in {"INSERT", "MERGE", "UPDATE"}:
         details = []
-        for action in write_details(sql, summary_only=True):
-            columns = [item["column"] for item in action["assignments"] if item["column"]]
+        partial = statement.get("dynamic_sql", {}).get("unresolved")
+        def column_lookup(key):
+            if partial and any(runtime_name(part) for part in key if part):
+                return None
+            return relations.insert_columns(key)
+
+        for action in write_details(analysis_text(sql, statement.get("dynamic_sql")), summary_only=True,
+                                    column_lookup=column_lookup):
+            columns = [item["column"] for item in action["assignments"]
+                       if item["column"] and not (partial and runtime_name(item["column"]))]
             if len(columns) > _MAX_BRANCH_COLUMNS:
                 notes.append(f"Only the first {_MAX_BRANCH_COLUMNS} target columns per branch are shown.")
             details.append({
@@ -243,7 +270,8 @@ def _statement_edges(unit, routine, statements, relations, problems, evidence, c
         if len(text) > MAX_SQL_SIZE:
             problems["oversized SQL"] += 1
             continue
-        sources, existing, targets, _, warnings = _sql_lineage(text, kind)
+        sources, existing, targets, _, warnings = _sql_lineage(text, kind, dynamic_sql=statement.get("dynamic_sql"))
+        sources = [*sources, *(item["table"] for item in statement.get("record_inputs", ()))]
         if any(code == "sql_lineage_failed" for code, _ in warnings):
             problems["unsupported SQL"] += 1
         if not (sources or existing or targets):
@@ -258,7 +286,7 @@ def _statement_edges(unit, routine, statements, relations, problems, evidence, c
             node = yield from relations.resolve(target)
             destinations.append(node)
         hidden = relations.excluded and any(not relations.visible(*node) for node in destinations)
-        evidence.append([owner, step[1], _statement_evidence(unit, routine, statement, digest, warnings, hidden)])
+        evidence.append([owner, step[1], _statement_evidence(unit, routine, statement, digest, warnings, hidden, relations)])
         yield [*routine, *step, "Contains"]
         # Existing target rows are a mutation prerequisite. Treating this as
         # an ordinary input would make every UPDATE and MERGE a data cycle.
@@ -302,7 +330,7 @@ def map_routines(parsed, source):
             statements = []
             for statement in routine["statements"]:
                 ordinal += 1
-                digest = sha256(f"{fingerprint}:{ordinal}".encode()).hexdigest()
+                digest = sha256(f"{fingerprint}:{ordinal}:{statement['sql']}".encode()).hexdigest()
                 statements.append((statement, digest))
             yield unit, routine, statements
 
@@ -313,8 +341,12 @@ def _unit_edges(owner, name, kind, text, relations, problems, evidence):
         problems["unreadable trigger"] += 1
         return
     for warning in parsed["warnings"]:
-        dynamic = warning["message"].startswith(("Dynamic SQL", "Dynamic PL/SQL"))
-        problems["unresolved dynamic SQL" if dynamic else "parser warnings"] += 1
+        if warning["message"].startswith(("Dynamic SQL", "Dynamic PL/SQL")):
+            problems[f"runtime SQL at line {warning['line']}"] += 1
+        elif warning.get("code") == "external_implementation":
+            problems[f"external {warning['language']} implementation at line {warning['line']}"] += 1
+        else:
+            problems["parser warnings"] += 1
     parent = [owner, name, kind]
     counts = Counter()
     for unit, record, statements in map_routines(parsed, text):

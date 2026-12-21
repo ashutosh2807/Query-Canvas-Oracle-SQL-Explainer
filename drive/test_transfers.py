@@ -13,13 +13,16 @@ from django.urls import reverse
 from organization.models import Role, Section, SectionAssignment
 
 from .models import DRIVE_SECTION, Entry, StorageQuota
+from .recovery import recovery_path
 from .services import copy_blob
 
 
 class UnifiedDriveTests(TestCase):
     def setUp(self):
         self.storage = Path(self.enterContext(TemporaryDirectory()))
-        self.enterContext(override_settings(DRIVE_STORAGE_ROOT=self.storage))
+        self.enterContext(override_settings(
+            DRIVE_STORAGE_ROOT=self.storage, DRIVE_RECOVERY_ROOT=self.enterContext(TemporaryDirectory()),
+        ))
         users = get_user_model().objects
         self.owner = users.create_user("owner")
         self.reader = users.create_user("reader")
@@ -156,7 +159,9 @@ class UnifiedDriveTests(TestCase):
     def test_copy_cleans_up_all_created_files_when_a_source_blob_is_missing(self):
         first = self.create("First.sql", "sql", content="SELECT 1")
         second = self.create("Second.sql", "sql", content="SELECT 2")
-        (self.storage / Entry.objects.get(pk=second).blob_id.hex).unlink()
+        blob_id = Entry.objects.get(pk=second).blob_id
+        recovery_path(blob_id).unlink()
+        (self.storage / blob_id.hex).unlink()
         remaining_blobs = set(self.storage.iterdir())
         response = self.transfer("copy", [first, second])
         self.assertEqual(response.status_code, 404, response.content)
@@ -185,7 +190,9 @@ class UnifiedDriveTests(TestCase):
 class ConcurrentCopyTests(TransactionTestCase):
     def test_cancel_can_commit_while_copy_stages_its_blob(self):
         storage = Path(self.enterContext(TemporaryDirectory()))
-        self.enterContext(override_settings(DRIVE_STORAGE_ROOT=storage))
+        self.enterContext(override_settings(
+            DRIVE_STORAGE_ROOT=storage, DRIVE_RECOVERY_ROOT=self.enterContext(TemporaryDirectory()),
+        ))
         owner = get_user_model().objects.create_user("copy-owner")
         self.client.force_login(owner)
         copied_from = self.client.post(

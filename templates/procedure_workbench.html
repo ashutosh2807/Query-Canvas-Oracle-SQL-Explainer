@@ -2,16 +2,20 @@
 {% load static %}
 
 {% block title %}QueryCanvas · Oracle Procedure Workbench{% endblock %}
+{% block body_class %}procedure-workbench-page{% endblock %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="{% static 'sql-line-numbers.css' %}?v=2">
+<link rel="stylesheet" href="{% static 'procedure-workbench.css' %}?v=11">
+<link rel="stylesheet" href="{% static 'procedure-explain.css' %}?v=3">
+{% if oracle_profiles %}<link rel="stylesheet" href="{% static 'procedure-map.css' %}?v=2">{% endif %}
+{% endblock %}
 
 {% block content %}
-<link rel="stylesheet" href="{% static 'sql-line-numbers.css' %}?v=2">
-<link rel="stylesheet" href="{% static 'procedure-workbench.css' %}?v=8">
-<link rel="stylesheet" href="{% static 'procedure-explain.css' %}?v=1">
-{% if oracle_profiles %}<link rel="stylesheet" href="{% static 'procedure-map.css' %}?v=2">{% endif %}
 <section class="procedure-workbench" id="procedureWorkbench"
     data-analyze-url="{% url 'procedure_analyze' %}"
     data-query-url="{% url 'analyze_sql' %}"
-    data-worker="{% static 'procedure-map-worker.js' %}?v=3"
+    data-worker="{% static 'procedure-map-worker.js' %}?v=7"
     data-evidence-url="{% url 'procedure_evidence' %}"
     data-workspace-key="{{ workspace_key }}"
     data-drive-file="{{ drive_file }}">
@@ -44,16 +48,23 @@
                 <select id="procedureOracleProfile">
                     {% for profile in oracle_profiles %}<option value="{{ profile }}">{{ profile }}</option>{% endfor %}
                 </select>
+                <label for="procedureChooseContainers">Containers &amp; PDBs</label>
+                <button type="button" id="procedureChooseContainers" aria-haspopup="dialog" aria-controls="procedureContainerPicker">
+                    <span id="procedureChosenContainers">Connection default</span>
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m4 6 4 4 4-4"/></svg>
+                </button>
+                <small id="procedureContainerHint" hidden>Database map · All non-system schemas in the selected containers</small>
                 <label for="procedureChooseSchemas">Schemas</label>
                 <button type="button" id="procedureChooseSchemas" aria-haspopup="dialog" aria-controls="procedureSchemaPicker">
                     <span id="procedureChosenSchemas">Choose schemas</span>
                     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m4 6 4 4 4-4"/></svg>
                 </button>
                 <label for="procedureCatalogMode">Load as</label>
-                <select id="procedureCatalogMode">
+                <select id="procedureCatalogMode" aria-describedby="procedureCatalogHint">
                     <option value="detail">Procedure details</option>
                     <option value="map">Database map</option>
                 </select>
+                <small id="procedureCatalogHint">Use Database map for large schemas. It loads objects in batches and lets you search during the scan.</small>
                 <div class="procedure-catalog-actions">
                     <button type="button" class="button button-small" id="procedureAnalyzeCatalog" disabled>Load catalog</button>
                     <button type="button" class="button button-small button-outline" id="procedureRefreshCatalog" title="Read the selected schemas from Oracle again" disabled>Refresh</button>
@@ -151,6 +162,32 @@
         </div>
     </div>
     {% if oracle_profiles %}
+    <dialog id="procedureContainerPicker" aria-labelledby="procedureContainerTitle" data-url="{% url 'procedure_containers' %}">
+        <header>
+            <div>
+                <h2 id="procedureContainerTitle">Containers &amp; PDBs</h2>
+                <p id="procedureContainerProfile"></p>
+            </div>
+            <button type="button" class="tool-button" id="procedureReloadContainers">Reload list</button>
+        </header>
+        <div class="procedure-schema-body">
+            <p>Combine all non-system schemas in one map. Each object includes its container name. Closed or inaccessible containers appear in the scan notes.</p>
+            <div class="procedure-selected-heading">
+                <strong id="procedureContainerMessage" role="status"></strong>
+                <div class="procedure-schema-actions">
+                    <button type="button" class="procedure-link" id="procedureSelectAllContainers">Select all</button>
+                    <button type="button" class="procedure-link" id="procedureClearContainers">Clear all</button>
+                </div>
+            </div>
+            <div id="procedureContainerOptions" role="group" aria-label="Visible Oracle containers"></div>
+            <p>Use the connection default to choose individual schemas and explore procedure details.</p>
+        </div>
+        <footer>
+            <button type="button" class="procedure-link" id="procedureDefaultContainer">Connection default</button>
+            <button type="button" class="button button-small button-outline" id="procedureCancelContainers">Cancel</button>
+            <button type="button" class="button button-small" id="procedureApplyContainers" disabled>Use selection</button>
+        </footer>
+    </dialog>
     <dialog id="procedureSchemaPicker" aria-labelledby="procedureSchemaTitle"
         data-url="{% url 'procedure_schemas' %}">
         <header>
@@ -190,12 +227,13 @@
 {% include "drive_picker.html" %}
 <script src="{% static 'sql-line-numbers.js' %}?v=3" defer></script>
 <script src="{% static 'js/vendor/cytoscape.min.js' %}" defer></script>
-<script src="{% static 'procedure-graph-model.js' %}?v=6" defer></script>
-<script src="{% static 'procedure-graph.js' %}?v=5" defer></script>
-<script src="{% static 'procedure-explain.js' %}?v=1" defer></script>
+<script src="{% static 'procedure-graph-model.js' %}?v=9" defer></script>
+<script src="{% static 'procedure-graph.js' %}?v=6" defer></script>
+<script src="{% static 'procedure-explain.js' %}?v=6" defer></script>
 {% if oracle_profiles %}
 <script src="{% static 'procedure-schemas.js' %}?v=2" defer></script>
-<script src="{% static 'procedure-map.js' %}?v=3" defer></script>
+<script src="{% static 'procedure-containers.js' %}?v=1" defer></script>
+<script src="{% static 'procedure-map.js' %}?v=8" defer></script>
 {% endif %}
-<script src="{% static 'procedure-workbench.js' %}?v=11" defer></script>
+<script src="{% static 'procedure-workbench.js' %}?v=16" defer></script>
 {% endblock %}

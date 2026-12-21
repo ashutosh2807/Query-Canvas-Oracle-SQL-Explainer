@@ -71,7 +71,11 @@ class LineageMap {
             const ddl = ak === "STATEMENT" && label === "Writes" && / · (TRUNCATE|DROP|ALTER)\b.*\(line \d+\)/.test(an);
             this.connect(source, target, ddl ? "Modifies" : label);
         }
-        for (const [owner,name,evidence] of statements) this.object(owner,name,"STATEMENT").evidence = evidence;
+        for (const [owner,name,evidence] of statements) {
+            const node = this.object(owner,name,"STATEMENT");
+            node.evidence = evidence;
+            if (evidence.dynamic) node.search = (owner + "." + name).toLowerCase() + " dynamic sql";
+        }
         for (const [owner,name,kind,hash] of definitions) this.object(owner,name,kind).definitionHash = hash;
     }
 
@@ -172,6 +176,7 @@ class LineageMap {
                 item.external && node.owner !== "PUBLIC" ? "Outside loaded schemas" :
                 node.kind === "TABLE" ? "No earlier writer found" :
                 node.kind === "SYNONYM" ? "Target unavailable" :
+                node.evidence?.dynamic_sql?.resolution === "partial" ? "SQL depends on runtime input" :
                 node.kind === "STATEMENT" ? "No table input found" :
                 views.has(node.kind) ? "No view inputs found" : "Object unresolved";
             return {...item,reason,distance};
@@ -230,7 +235,14 @@ class LineageMap {
 
     info(item) {
         const { id, owner, name, kind } = item;
-        return { id, owner, name, kind, external: !!owner && !this.owners.has(owner),
+        const info = item.evidence?.dynamic_sql;
+        const dynamicLabel = item.evidence?.dynamic && [
+            "Dynamic SQL", item.evidence.kind, info?.resolution === "partial" && "Partial",
+            info?.variants > 1 && `${info.variant}/${info.variants}`
+        ].filter(Boolean).join(" · ");
+        return { id, owner, name, kind, external: !!owner && !this.owners.has(owner) &&
+                !(this.combined && owner.endsWith(".PUBLIC")),
+            ...(dynamicLabel && {dynamicLabel}),
             ...(item.detailId && {detailId:item.detailId}), ...(item.definitionHash && {definitionHash:item.definitionHash}),
             count: item.members?.length ?? item.count, internal: item.internal };
     }
@@ -263,7 +275,10 @@ class LineageMap {
         }
         const incoming = node.incoming.size ?? node.incoming.length;
         const outgoing = node.outgoing.size ?? node.outgoing.length;
+        // Assignment lines and expressions belong in the inspector. Keep them
+        // out of frame, search and trace messages during large map navigation.
         return {node: this.info(node), items, direction, offset, pageSize, incoming, outgoing,
+            ...(node.evidence?.dynamic && {dynamic_sql:node.evidence.dynamic_sql}),
             total: direction === "incoming" ? incoming : outgoing};
     }
 
@@ -428,7 +443,8 @@ else {
 
     async function load({url, csrf, payload}) {
         controller = new AbortController();
-        graph = new LineageMap(payload.schemas);
+        graph = new LineageMap(payload.schemas || []);
+        graph.combined = !!payload.containers?.length;
         const response = await fetch(url, {method:"POST", credentials:"same-origin", signal:controller.signal,
             headers:{"Content-Type":"application/json", "X-CSRFToken":csrf}, body:JSON.stringify(payload)});
         if (response.redirected) throw new Error("Sign in again to load the map.");
@@ -436,6 +452,7 @@ else {
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "", last = 0, lastSchema = -Infinity, warningCount = 0;
+        let lastYield = performance.now();
         const warnings = [];
         function warn(message) {
             ++warningCount;
@@ -450,6 +467,11 @@ else {
                 if (!line.trim()) continue;
                 const item = JSON.parse(line);
                 if (item.type === "error") throw new Error(item.message);
+                if (item.type === "container") send("container", item);
+                if (item.type === "schema" && payload.containers?.length) {
+                    graph.owners.add(item.owner);
+                    graph.group(item.owner);
+                }
                 if (item.type === "schema" && performance.now() - lastSchema > 80) {
                     send("schema", item);
                     lastSchema = performance.now();
@@ -464,10 +486,17 @@ else {
                     send("done", {...item,...stats(),warnings,warningCount});
                     return;
                 }
-                if (performance.now()-last > 250) {
+                const now = performance.now();
+                if (now-last > 250) {
                     send("progress", {...stats(),warnings,warningCount});
-                    last = performance.now();
+                    last = now;
+                }
+                // Cached pages can arrive back-to-back. Let search, pan
+                // and cancellation run independently of progress updates.
+                if (now-lastYield > 32) {
                     await new Promise(resolve => setTimeout(resolve, 0));
+                    controller.signal.throwIfAborted();
+                    lastYield = performance.now();
                 }
             }
             if (done) throw new Error("Connection interrupted. Load the map again to reuse completed schemas.");
@@ -476,7 +505,7 @@ else {
     self.onmessage = ({data}) => {
         if (data.type.startsWith("explain-")) {
             try {
-                if (!self.queryLineage) importScripts("procedure-explain-engine.js?v=1", "procedure-explain-index.js?v=1");
+                if (!self.explainRequest) importScripts("procedure-explain-engine.js?v=4", "procedure-explain-index.js?v=5");
                 if (data.type === "explain-init") {
                     const analysis = data.analysis;
                     graph = new LineageMap(analysis.schemas?.length ? analysis.schemas : [analysis.home_schema]);

@@ -377,12 +377,12 @@ def _table_data(source: SourceReader, spec: SourceSpec) -> TableData:
     if spec.header_row is not None and (not excel or not spec.header or type(spec.header_row) is not int or spec.header_row < 1):
         raise ValueError("Choose a positive worksheet header row for an Excel file with headers.")
 
-    def populated_rows() -> Iterator[SourceRow]:
-        for number, values in source.rows:
+    def populated_rows(rows) -> Iterator[SourceRow]:
+        for number, values in rows:
             if values and (not excel or any(value is not None and value != "" for value in values)):
                 yield number, values
 
-    raw_rows = populated_rows()
+    raw_rows = populated_rows(source.rows)
     if spec.header_row is None:
         first = next(raw_rows, None)
     else:
@@ -394,14 +394,28 @@ def _table_data(source: SourceReader, spec: SourceSpec) -> TableData:
     if spec.combine_sections:
         return _numbered_table_data(source.reopen_rows, first, raw_rows)
     first_values = first[1]
+    total_rows = None
     if excel and source.width is None:
-        width = max(i for i, value in enumerate(first_values, 1) if value is not None and value != "")
-        first_values = first_values[:width]
-    width = len(first_values)
+        def used_width(values):
+            return next(i for i in range(len(values), 0, -1) if values[i - 1] not in (None, ""))
+
+        width = used_width(first_values)
+        if not spec.header:
+            # Sparse XLSX rows have no trailing cells. Find the widest populated
+            # row without retaining the whole worksheet or trusting its dimension.
+            total_rows = 1
+            for _, values in raw_rows:
+                width = max(width, used_width(values))
+                total_rows += 1
+            raw_rows = populated_rows(source.reopen_rows())
+        else:
+            first_values = first_values[:width]
+    else:
+        width = len(first_values)
     columns = _column_labels(first_values if spec.header else (None,) * width)
 
     def data_rows() -> Iterator[SourceRow]:
-        if not spec.header:
+        if not spec.header and total_rows is None:
             yield first[0], first_values
         for number, values in raw_rows:
             if excel:
@@ -414,7 +428,7 @@ def _table_data(source: SourceReader, spec: SourceSpec) -> TableData:
                     raise ValueError(f"Source row {number} has {len(values)} fields. Expected {width}.")
                 yield number, values
 
-    return TableData(columns, data_rows(), first[0] if spec.header else None)
+    return TableData(columns, data_rows(), first[0] if spec.header else None, total_rows)
 
 
 def preview_source(path: Path, filename: str, config: dict) -> dict:
@@ -703,6 +717,9 @@ def run_import(session, path: Path, filename: str, config: dict, progress) -> in
                             code = getattr(error, "full_code", "") or ""
                             suffix = f" ({code})" if re.fullmatch(r"(?:ORA|DPI|DPY)-[0-9]+", code) else ""
                             raise ValueError(f"Oracle rejected source row {row_numbers[error.offset]}{suffix}.")
+                        if cursor.rowcount != len(converted):
+                            raise ValueError(f"Oracle reported {cursor.rowcount} of {len(converted)} inserted rows "
+                                             f"for the batch starting at source row {row_numbers[0]}.")
                         inserted = offset + len(converted)
                         progress(50 + int(46 * inserted / total), 100, f"Inserted {inserted:,} rows")
         progress(99, 100, f"Committing {total:,} rows")

@@ -14,6 +14,20 @@ from data_desk.exporting import plan_export, report_bind_names, run_export
 
 
 class ReportExportTests(TestCase):
+    def test_hiding_all_columns_refuses_to_publish_an_empty_report(self):
+        session = MagicMock()
+        session.operation.side_effect = lambda *args: nullcontext()
+        cursor = session.connection.cursor.return_value.__enter__.return_value
+        cursor.description = [("REPORT_DATE",)]
+        cursor.fetchmany.side_effect = [[(date(2026, 2, 1),)], [], [(date(2026, 2, 2),)], []]
+        query = {"sql": "SELECT :p_repdt report_date FROM dual", "date_mode": "daily",
+                 "start": "2026-02-01", "end": "2026-02-02", "include_report_date": False,
+                 "format": "csv"}
+        with TemporaryDirectory() as scratch:
+            with self.assertRaisesRegex(ValueError, "no columns"):
+                run_export(session, {"queries": [query]}, Path(scratch), MagicMock())
+            self.assertEqual(list(Path(scratch).iterdir()), [])
+
     def test_oracle_package_object_configuration_has_no_sql_escape_hatch(self):
         query = {"source_kind": "object", "object_owner": "finance", "object_name": "orders",
                  "format": "xlsx", "excel_method": "package"}
@@ -181,6 +195,7 @@ class ReportExportTests(TestCase):
             "select 1 from dual;\n/\nselect 2 from dual;\n/",
             "with x as (select 1 from dual) update accounts set status = 0",
             "create table output (x number)",
+            "create unique index ix_daily on events (code, trunc(event_time))",
             "select :report_date from dual",
         ]
         for sql in invalid:
@@ -554,6 +569,23 @@ class ReportExportTests(TestCase):
                 finally:
                     workbook.close()
             self.assertTrue(cursor.callfunc.call_args.args[3]["p_headers"])
+
+    def test_large_objects_are_checked_before_reading_the_next_lob_in_a_fetch(self):
+        session = MagicMock()
+        session.operation.side_effect = lambda *_: nullcontext()
+        cursor = session.connection.cursor.return_value.__enter__.return_value
+        cursor.description = [("REPORT_DATE",), ("PAYLOAD",)]
+        first, second = MagicMock(), MagicMock()
+        session._result.side_effect = [b"x" * 1024, b"second"]
+        rows = [(date(2026, 2, 1), value) for value in (None, first, None, second, None)]
+        cursor.fetchmany.side_effect = [rows, []]
+        query = {"sql": "SELECT report_date, payload FROM docs WHERE report_date BETWEEN :p_from_date AND :p_to_date",
+                 "date_mode": "range", "start": "2026-02-01", "end": "2026-02-03", "include_report_date": False}
+        with TemporaryDirectory() as scratch, patch("data_desk.exporting._MAX_BYTES", 128):
+            with self.assertRaisesRegex(ValueError, "export limit"):
+                run_export(session, {"queries": [query]}, Path(scratch), MagicMock())
+            self.assertEqual(list(Path(scratch).iterdir()), [])
+        session._result.assert_called_once_with(first)
 
     def test_cancelling_a_batch_leaves_no_published_files(self):
         session = MagicMock()

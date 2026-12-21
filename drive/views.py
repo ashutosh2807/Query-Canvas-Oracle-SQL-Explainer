@@ -35,7 +35,7 @@ from .models import DRIVE_SECTION, ROOT_FOLDERS, Entry, Kind, Share, default_quo
 from .pdf_previews import pdf_text, render_page
 from .policy import DrivePolicy, issue_share
 from .services import (
-    MAX_DEPTH, MAX_UPLOAD_FOLDERS, DriveError, blob_path, create_entries, delete_entries, delete_entry, folder_upload_entries,
+    MAX_DEPTH, MAX_UPLOAD_FOLDERS, DriveError, open_blob, create_entries, delete_entries, delete_entry, folder_upload_entries,
     history_byte_limit, history_version_limit, parse_id, quota_values, storage_root, transfer_entries,
     update_entry, validate_name, walk_subtree,
 )
@@ -490,22 +490,19 @@ def item(request, policy, entry_id):
     return JsonResponse(serialize(edited, policy))
 
 
-def open_blob(entry):
-    if not entry.blob_id:
-        raise DriveError("Open a file to use this action.")
-    try:
-        return blob_path(entry.blob_id).open("rb")
-    except FileNotFoundError as exc:
-        raise DriveError("The file contents are unavailable.", 404, code="blob_missing") from exc
+def read_text_bytes(document, limit):
+    with open_blob(document) as stream:
+        raw = stream.read(limit + 1)
+    if len(raw) != min(document.size, limit + 1):
+        raise DriveError("The stored file size differs from the saved size. Check the file before editing.",
+                         409, code="blob_missing")
+    return raw
 
 
 def read_text_content(document, limit):
     if document.size > limit:
         raise DriveError("This file is too large to open in the editor.", 413)
-    with open_blob(document) as stream:
-        raw = stream.read(limit + 1)
-    if len(raw) > limit:
-        raise DriveError("This file is too large to open in the editor.", 413)
+    raw = read_text_bytes(document, limit)
     try:
         return raw.decode("utf-8-sig"), raw.startswith(codecs.BOM_UTF8)
     except UnicodeError as exc:
@@ -534,8 +531,14 @@ def editable_history(policy, entry_id):
 
 
 def serialize_version(version):
+    try:
+        with open_blob(version):
+            available = True
+    except (OSError, DriveError):
+        available = False
     return {
         "id": str(version.pk), "number": version.number, "author": version.author or None,
+        "available": available,
         "author_id": version.edited_by_id,
         "created_at": version.created_at.isoformat(), "size": version.size,
     }
@@ -636,8 +639,7 @@ def item_preview(request, policy, entry_id):
     entry = policy.require(policy.get_entry(entry_id))
     suffix = extension(entry.name)
     if entry.kind in (Kind.SQL, Kind.DIAGRAM) or (entry.kind == Kind.FILE and suffix in TEXT_EXTENSIONS):
-        with open_blob(entry) as stream:
-            content = stream.read(TEXT_PREVIEW_BYTES + 1)
+        content = read_text_bytes(entry, TEXT_PREVIEW_BYTES)
         truncated = len(content) > TEXT_PREVIEW_BYTES
         try:
             decoder = codecs.getincrementaldecoder("utf-8-sig")()

@@ -137,6 +137,18 @@ DRIVE_STORAGE_ROOT = Path(os.environ.get("DRIVE_STORAGE_ROOT", BASE_DIR / ".quer
 if not DRIVE_STORAGE_ROOT.is_absolute():
     DRIVE_STORAGE_ROOT = BASE_DIR / DRIVE_STORAGE_ROOT
 DRIVE_STORAGE_ROOT = DRIVE_STORAGE_ROOT.resolve()
+# Microsoft Store Python redirects LocalAppData into a per-installation cache.
+# A profile directory keeps recovery files accessible across interpreter upgrades.
+DRIVE_RECOVERY_ROOT = Path(
+    os.environ.get("DRIVE_RECOVERY_ROOT") or Path.home() / ".querycanvas" / "drive-recovery"
+).expanduser()
+if not DRIVE_RECOVERY_ROOT.is_absolute():
+    raise ImproperlyConfigured("DRIVE_RECOVERY_ROOT must be an absolute private path.")
+DRIVE_RECOVERY_ROOT = DRIVE_RECOVERY_ROOT.resolve()
+for other_root in (DRIVE_STORAGE_ROOT, ETL_ARTIFACT_ROOT, *STATICFILES_DIRS, STATIC_ROOT):
+    other_root = other_root.resolve()
+    if DRIVE_RECOVERY_ROOT.is_relative_to(other_root) or other_root.is_relative_to(DRIVE_RECOVERY_ROOT):
+        raise ImproperlyConfigured("Keep DRIVE_RECOVERY_ROOT separate from Drive, ETL and static directories.")
 for public_root in (*STATICFILES_DIRS, STATIC_ROOT):
     public_root = public_root.resolve()
     if DRIVE_STORAGE_ROOT.is_relative_to(public_root) or public_root.is_relative_to(DRIVE_STORAGE_ROOT):

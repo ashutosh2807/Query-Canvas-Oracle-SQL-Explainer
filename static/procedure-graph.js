@@ -45,6 +45,7 @@
             { selector: 'node[objectType = "SYNONYM"]', style: { "border-style": "dashed", "border-color": color.target } },
             { selector: 'node[type = "routine"]', style: { "background-color": color.foreignFill, "border-color": color.foreign } },
             { selector: 'node[type = "step"][?writesData]', style: { "background-color": color.writeFill, "border-color": color.write } },
+            { selector: 'node[type = "step"][?partial]', style: { "border-style": "dashed", "border-width": 2 } },
             { selector: 'node[type = "external"]', style: { "border-style": "dashed", "border-color": color.muted } },
             { selector: 'node[type = "oracle"], node[boundary = "Oracle row source"]', style: {
                 "background-color": color.surface, "border-style": "dotted", "border-color": color.muted,
@@ -116,7 +117,7 @@
             const lastDot = names.lastIndexOf(".");
             const title = node.compactLabel || names.slice(lastDot + 1).join("");
             const scope = link === -1 ? names.slice(0, Math.max(0, lastDot)).join("") : parts.slice(link).join("");
-            const detail = node.type === "step" && node.compactLabel ? node.caption :
+            const detail = node.type === "step" && (node.compactLabel || node.dynamic) ? node.caption :
                 [scope, node.caption].filter(Boolean).join(" · ");
             return [title, detail].filter(Boolean).map(shorten).join("\n");
         };

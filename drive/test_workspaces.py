@@ -20,7 +20,9 @@ class WorkspaceTests(TestCase):
         issue_assignment(self.root, section=Section.FLOW, role=Role.ADMIN, user=self.admin)
         private = TemporaryDirectory()
         self.addCleanup(private.cleanup)
-        settings = self.settings(DRIVE_STORAGE_ROOT=private.name)
+        settings = self.settings(
+            DRIVE_STORAGE_ROOT=private.name, DRIVE_RECOVERY_ROOT=self.enterContext(TemporaryDirectory()),
+        )
         settings.enable()
         self.addCleanup(settings.disable)
 

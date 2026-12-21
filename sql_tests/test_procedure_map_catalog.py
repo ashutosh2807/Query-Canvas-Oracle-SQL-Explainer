@@ -50,6 +50,60 @@ class ProcedureMapCatalogTests(TestCase):
         self.warnings = [row for page in pages for row in page.get("warnings", ())]
         return pages
 
+    def test_numbered_binds_in_dynamic_insert_preserve_target_and_evidence(self):
+        self.rows["ALL_SOURCE"] = [("SAVE_ROW", "PROCEDURE", 1, """
+            PROCEDURE save_row IS BEGIN
+              EXECUTE IMMEDIATE 'insert into audit_log(id, val) values (:1, :2)' using 1, 2;
+            END;""")]
+        pages = self.scan()
+        self.assertFalse(self.warnings)
+        self.assertEqual([e[4] for e in self.edges if e[-1] == "Writes"], ["AUDIT_LOG"])
+        evidence, = [item[2] for page in pages for item in page.get("statements", [])]
+        self.assertTrue(evidence["dynamic"])
+        self.assertEqual([a["column"] for a in evidence["write_details"][0]["assignments"]], ["ID", "VAL"])
+
+    def test_implicit_insert_columns_use_dictionary_order_once_per_table(self):
+        self.rows["ALL_OBJECTS"] = [("HISTORY", "TABLE")]
+        self.rows["ALL_TAB_COLUMNS"] = [("HISTORY", "Z_ID"), ("HISTORY", "AMOUNT")]
+        self.rows["ALL_SOURCE"] = [("LOG_ROW", "PROCEDURE", 1, """
+            PROCEDURE log_row IS BEGIN
+              EXECUTE IMMEDIATE 'INSERT INTO history VALUES (:1, :2)' USING 42, 0;
+              INSERT INTO history VALUES(1, 2);
+            END;""")]
+        pages = self.scan()
+        columns = [[field["column"] for field in meta["write_details"][0]["assignments"]]
+                   for page in pages for _, _, meta in page.get("statements", [])]
+        self.assertEqual(columns, [["Z_ID", "AMOUNT"]] * 2)
+        self.assertEqual([binds for text, binds in self.queries if "ALL_TAB_COLUMNS" in text],
+                         [{"owner": "REPORTS", "t0": "HISTORY"}])
+
+    def test_runtime_statements_and_java_calls_are_explained_at_source_lines(self):
+        self.rows["ALL_SOURCE"] = [
+            ("F", "FUNCTION", 1, "FUNCTION f RETURN NUMBER AS LANGUAGE JAVA NAME 'Example.f() return int';"),
+            ("P", "PROCEDURE", 1, "PROCEDURE p(stmt VARCHAR2) IS BEGIN"),
+            ("P", "PROCEDURE", 2, "dbms_sql.parse(c, stmt, dbms_sql.native); END;"),
+        ]
+        self.scan()
+        self.assertIn("external Java implementation at line 1", self.warnings[0])
+        self.assertIn("runtime SQL at line 2", self.warnings[1])
+        self.assertFalse([e for e in self.edges if e[-1] in {"Writes", "Reads"}])
+
+    def test_record_input_reaches_write_without_unrelated_tables_or_local_aliases(self):
+        self.rows["ALL_SOURCE"] = [("LOADS", "PACKAGE BODY", 1, """
+            PACKAGE BODY loads AS
+              PROCEDURE put(r master%rowtype) IS BEGIN INSERT INTO job(name) VALUES(r.name); END;
+              PROCEDURE run IS BEGIN
+                FOR r IN (SELECT * FROM master) LOOP put(r); END LOOP;
+                FOR r IN (SELECT * FROM other) LOOP NULL; END LOOP;
+              END;
+            END;""")]
+        pages = self.scan()
+        self.assertFalse(self.warnings)
+        writer, = [e[1] for e in self.edges if e[-1] == "Writes"]
+        self.assertEqual([e[1] for e in self.edges if e[4] == writer and e[-1] == "Reads"], ["MASTER"])
+        evidence, = [item[2] for page in pages for item in page.get("statements", []) if item[1] == writer]
+        self.assertEqual(evidence["record_inputs"][0]["table"], "MASTER")
+
     def test_streams_whole_catalog_in_bounded_batches_and_binds_owner(self):
         self.rows["ALL_OBJECTS"] = [(f"T{i}", "TABLE") for i in range(9010)]
         scan = catalog.iter_schema_map(self.session, "Ops.West")

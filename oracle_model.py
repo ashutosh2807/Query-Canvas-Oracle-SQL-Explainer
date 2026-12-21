@@ -23,7 +23,16 @@ from typing import Any, Iterable, Mapping, Sequence
 
 import sqlglot
 from sqlglot import exp
+from sqlglot.dialects.oracle import Oracle
 from sqlglot.errors import ParseError
+from sqlglot.tokens import TokenType
+
+
+class OracleLineageDialect(Oracle):
+    """Accept numbered Oracle binds without rewriting literals, comments or SQL."""
+
+    class Parser(Oracle.Parser):
+        COLON_PLACEHOLDER_TOKENS = Oracle.Parser.COLON_PLACEHOLDER_TOKENS | {TokenType.NUMBER}
 
 
 LINEAGE_SCHEMA_VERSION = "1.0"
@@ -283,7 +292,7 @@ class OracleLineageAnalyzer:
         self._reset()
         try:
             parse_sql = _prepare_oracle_partitioned_outer_joins(sql)
-            statements = sqlglot.parse(parse_sql, read="oracle")
+            statements = sqlglot.parse(parse_sql, read=OracleLineageDialect)
         except ParseError as error:
             return self._parse_error(sql, error)
 
@@ -400,6 +409,8 @@ class OracleLineageAnalyzer:
             }
 
         create_kind = str(tree.args.get("kind") or "").upper() if isinstance(tree, exp.Create) else ""
+        if create_kind == "INDEX" and isinstance(tree.this, exp.Index):
+            return self._analyze_index(tree, position, sql)
         create_query = (
             create_kind in {"TABLE", "VIEW"} and self._is_query(self._unwrap_query(tree.expression))
         )
@@ -519,6 +530,31 @@ class OracleLineageAnalyzer:
             "id": statement_id, "kind": kind, "position": position, "sql": sql,
             "root_query_id": root_query_id, "target_relation_id": target_id, "target_columns": target_columns,
             "source_relation_ids": sources, "subquery_ids": subquery_ids, "operations": operations,
+        }
+
+    def _analyze_index(self, tree: exp.Create, position: int, sql: str) -> dict[str, Any]:
+        index = tree.this
+        table = index.args.get("table")
+        params = index.args.get("params")
+        keys = params.args.get("columns") if params else None
+        if not isinstance(table, exp.Table) or not index.this or not keys:
+            raise ValueError(f"Statement {position} requires a named index, table and index keys.")
+        kind = "CREATE UNIQUE INDEX" if tree.args.get("unique") else "CREATE INDEX"
+        name = index.this.sql(dialect="oracle")
+        relation_id = self._table_relation(table)
+        source = _Source(relation_id, table.alias_or_name, table.name, "table")
+        statement_id = self._add_node("statement", kind, statement_type=kind, position=position, sql=sql)
+        self._add_edge(relation_id, statement_id, "INDEX_ON")
+        inputs = []
+        for key_position, key in enumerate(keys, 1):
+            for column in key.find_all(exp.Column):
+                node_id = self._source_column_node(column, source)
+                self._add_edge(node_id, statement_id, "INDEX_KEY", position=key_position)
+                inputs.append({"column_node_id": node_id})
+        return {
+            "id": statement_id, "kind": kind, "position": position, "sql": sql,
+            "source_relation_ids": [relation_id], "root_query_id": None,
+            "operations": [{"label": f"{kind} · {name}", "detail": sql, "source_columns": inputs}],
         }
 
     @staticmethod
@@ -2704,6 +2740,9 @@ class OracleLineageAnalyzer:
                 if source:
                     candidates = [source]
                     correlated = source not in current_sources
+                elif not column.db and _oracle_identifier(column.args.get("table")) in self.plsql_variables:
+                    references.append(self._expression_value(column, "plsql_variable"))
+                    continue
                 elif not column.this.args.get("quoted") and column.name.partition("@")[0].upper() in {"NEXTVAL", "CURRVAL"}:
                     references.append(self._expression_value(column, "oracle_sequence"))
                     continue

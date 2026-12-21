@@ -89,7 +89,7 @@
             if ((!dataKinds.has(node.kind) && !codeKinds.has(node.kind)) || node.kind === "STATEMENT") continue;
             const name = node.name.toLowerCase();
             const score = node.search === key ? 4 :
-                name === key ? 3 : name.endsWith("." + key) ? 2 :
+                name === key ? 3 : node.search.endsWith("." + key) ? 2 :
                 words.every(word => node.search.includes(word)) ? 1 : 0;
             if (!score || score < rank) continue;
             if (score > rank) {
@@ -105,13 +105,20 @@
     function columns(graph, subject, column, offset) {
         const filter = (column || "").trim().toUpperCase();
         const rows = [];
-        let hidden = 0, wildcard = false, legacy = false;
+        const pageSize = 12;
+        let total = 0, hidden = 0, wildcard = false, legacy = false;
+        // A shared reporting table may have thousands of statements with
+        // many assignments each. Keep only the requested page of matches.
+        function collect(node, assignment, branch) {
+            if (filter && !assignment.column.toUpperCase().includes(filter)) return;
+            if (total++ >= offset && rows.length < pageSize) rows.push({node, assignment, branch});
+        }
         for (const field of subject.columns || []) {
             if (!field.output || field.output === "*" || field.output.endsWith(".*")) {
                 wildcard = true;
                 continue;
             }
-            rows.push({node:subject, title:"View output", assignment:{column:field.output, sources:field.sources}});
+            collect(subject, {column:field.output, sources:field.sources});
         }
         for (const edge of subject.incoming) {
             if (edge.label !== "Writes") continue;
@@ -123,14 +130,13 @@
                 for (const assignment of branch.assignments || []) {
                     if (!assignment.column) continue;
                     named = true;
-                    rows.push({node, branch, assignment, title:[branch.branch, branch.action].filter(Boolean).join(" · ")});
+                    collect(node, assignment, branch);
                 }
             }
             if (!named || branches.some(b => b.action !== "DELETE" && (!b.assignments?.length ||
                     b.assignments.some(a => !a.column)))) hidden++;
         }
-        const hits = filter ? rows.filter(r => r.assignment.column.toUpperCase().includes(filter)) : rows;
-        let summary = hits.length ? hits.length.toLocaleString() + (hits.length === 1 ? " named mapping" : " named mappings") +
+        let summary = total ? total.toLocaleString() + (total === 1 ? " named mapping" : " named mappings") +
             (filter ? " matching “" + column + "”." : " found in this analysis.") : "No named column mapping was found" +
             (filter ? " for “" + column + "”." : ".");
         if (legacy) summary += " Refresh the map to load target columns for older entries.";
@@ -139,22 +145,27 @@
         if (wildcard) summary += " The view includes a wildcard that could not be expanded.";
         if (subject.kind === "SYNONYM") summary += " Follow the synonym target to see its columns.";
         if (subject.definitionHash) summary += " Inspect the Oracle definition for its output columns.";
-        const items = hits.slice(offset, offset + 12).map(({node, assignment, branch, title}) => {
+        const items = rows.map(({node, assignment, branch}) => {
+            const title = branch ? [branch.branch, branch.action].filter(Boolean).join(" · ") : "View output";
             const e = node.evidence;
             const output = assignment.column;
             const source = assignment.sources?.join(", ");
             const explanation = source ? output + " uses " + source + "." :
                 assignment.expression ? output + " is assigned the expression below." : "The scan identifies this target column. Inspect SQL for the expression.";
             return {type:"column", node:graph.info(node), title:output + " · " + title, explanation,
-                evidence:e ? {...e, column_lineage:[], write_details:[{...branch, assignments:[assignment]}]} : undefined};
+                evidence:e ? {line:e.line, file_name:e.file_name, file_id:e.file_id, controls:e.controls,
+                    statement_hash:e.statement_hash, unit_name:e.unit_name, unit_kind:e.unit_kind, text:e.text,
+                    notes:e.notes, warning:e.warning, dynamic:e.dynamic, dynamic_sql:e.dynamic_sql, record_inputs:e.record_inputs,
+                    write_details:[{...branch, assignments:[assignment]}]} : undefined};
         });
-        return {subject:graph.info(subject), question:"columns", column, summary, offset, pageSize:12,
-            total:hits.length, items, definition:subject.definition};
+        return {subject:graph.info(subject), question:"columns", column, summary, offset, pageSize,
+            total, items, definition:subject.definition};
     }
 
     function explainRequest(graph, data) {
         const {id, detailId, question, term, column, offset = 0} = data;
         if (data.type === "explain-search") return search(graph, term, offset);
+        if (data.type === "explain-links") return self.queryLineage(graph, data);
         const subject = detailId ? graph.detailIndex?.get(detailId) : graph.get(id);
         if (!subject || subject.members || !dataKinds.has(subject.kind) && !codeKinds.has(subject.kind)) return null;
         if (!dataKinds.has(subject.kind)) return self.queryLineage(graph, {id:subject.id, question:"routine", offset});

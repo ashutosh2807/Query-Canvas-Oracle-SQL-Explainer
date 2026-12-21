@@ -29,7 +29,7 @@ python -m pip install --no-index --find-links django_offline_packages Django==5.
 
 For PDF previews on an offline installation, also obtain the Pillow and pypdfium2 wheels from `requirements.txt` for the destination operating system and Python version.
 
-The analyzer accepts SQL in Oracle, PostgreSQL, MySQL, SQLite, SQL Server, and Snowflake dialects. It supports SELECT, set operations, DML, and CREATE TABLE or VIEW AS SELECT forms represented by the analysis model. Oracle analysis includes inline views, legacy outer joins, correlated subqueries, hierarchical queries, ROWNUM, and analytic expressions such as LAST_VALUE and PARTITION BY. Unsupported syntax returns a diagnostic.
+The analyzer accepts SQL in Oracle, PostgreSQL, MySQL, SQLite, SQL Server, and Snowflake dialects. It supports SELECT, set operations, DML, and CREATE TABLE or VIEW AS SELECT forms represented by the analysis model. Oracle analysis includes inline views, legacy outer joins, correlated subqueries, hierarchical queries, ROWNUM, and analytic expressions such as LAST_VALUE and PARTITION BY. For Oracle `CREATE INDEX` and `CREATE UNIQUE INDEX`, the graph links the source table to the index and shows the columns used in its key expressions. Analysis does not execute the statement. Unsupported syntax returns a diagnostic.
 
 For wildcard expansion and column lineage, Flow Manager administrators and super-admins can select a configured connection under **Oracle metadata** in Workbench or in **Edit analyzed query**. The connection must have access to the referenced objects, including any schema-qualified tables or views. The web environment needs the Oracle driver from `requirements-etl.txt` and the same Oracle profile configuration used by the worker. For an environment-defined profile, provide its password environment variable to the web process as well. **SQL only** is the default.
 
@@ -40,6 +40,30 @@ Sign in as a QueryCanvas or Flow Manager section admin or a super-admin and open
 **Analyze workspace** indexes open files without connecting to Oracle. Unqualified names use the first selected schema, or `TRREPS` if no selection has been made. Open-file analysis supports up to 100 files and 4 MiB total, with a 1 MiB limit per file.
 
 Flow Manager admins and super-admins can also analyze the live Oracle catalog.
+
+**Generated SQL** appears in the table lineage, routine flow and lineage explainer. For example, a procedure that sets `v_sql := 'insert into daily_report select id from ' || v_source` and calls `EXECUTE IMMEDIATE v_sql` shows a path from each known `v_source` to `DAILY_REPORT`. Select a dynamic statement to see its reconstructed text and assignment lines. In a database map, use **Inspect SQL from Oracle** to fetch the text. The analyzer reads the source without executing the SQL.
+
+The analyzer also follows `OPEN ... FOR`, `DBMS_SQL.PARSE`, common string operations, simple branches and unchanged SQL passed through unambiguous helper procedures in the same unit. It tracks up to eight alternatives. Runtime input appears as a placeholder such as `:qc_dynamic_1`. If a table name depends on that value, the graph omits the unknown name.
+
+For a generated `BEGIN … END` or `DECLARE … BEGIN … END` block, each identifiable SQL statement gets its own graph step. Select a step to see its position inside the generated block. The source links take you to the original procedure. For example, analyze the following as a local SQL file and search for `DAILY_REPORT` in **Lineage explainer**.
+
+```sql
+CREATE OR REPLACE PROCEDURE build_daily IS
+  job_text CLOB := q'[BEGIN
+    INSERT INTO stage_orders(id) SELECT id FROM raw_orders;
+    INSERT INTO daily_report(id) SELECT id FROM stage_orders;
+  END;]';
+BEGIN
+  EXECUTE IMMEDIATE job_text;
+END;
+/
+```
+
+The graph traces `RAW_ORDERS → STAGE_ORDERS → DAILY_REPORT`. The analyzer follows up to three levels of generated blocks. Check **Diagnostics** for deeper nesting, unresolved runtime SQL, or calls to local routines declared inside generated blocks. Refresh older catalogs to include the new analysis.
+
+To combine containers, pick your saved Oracle connection, open **Containers & PDBs**, choose **Select all** or specific containers, then click **Use selection → Load catalog**. The database map includes all visible non-system schemas in those containers. Search for `PDB.SCHEMA.OBJECT` to distinguish names shared by multiple containers. Each scan checks access before reusing cached schema data. Closed or inaccessible PDBs are listed as skipped. The workbench only switches its own Oracle session and never opens a PDB. Database links remain visible as remote references. The graph does not infer links based on matching object names.
+
+Choose **Containers & PDBs → Connection default** for individual schema selection and procedure details.
 
 1. Select an **Oracle connection** and open **Schemas**. Pick individual owners or click **Select all** to include every visible application schema, even on other pages or outside the search results. Oracle-maintained owners are hidden by default. The working schema stays available even if Oracle marks it as maintained, except for SYS and SYSTEM. Use **Include system schemas** to opt in, or **Reload list** after access changes.
 2. Click **Use selection**. The browser remembers the selection for each user and connection. **Select all** chooses **Database map**. Click **Load catalog** to start scanning. The map streams each owner's catalog and builds one graph in a browser worker. You can search while it loads, cancel a scan, and reuse completed schemas on the next load. **Refresh** reads the selected owners again. Snapshots are private to the user and connection. System-inclusive scans use separate snapshots.
@@ -55,7 +79,7 @@ The **Tables** sidebar searches tables and shows their known write counts. Selec
 
 ### Lineage explainer
 
-In **Applications → Oracle Procedure Workbench**, open PL/SQL files and select **Analyze workspace**, or select schemas and **Load catalog**. Open **Lineage explainer** in either **Procedure details** or **Database map**. Select an object on the left or type a question. Use the schema name to distinguish objects with the same name.
+In **Applications → Procedure Workbench**, open PL/SQL files and select **Analyze workspace**, or select schemas and **Load catalog**. For thousands of tables, choose **Load as → Database map** before loading, even for a single schema. It streams the catalog in batches and keeps the graph in a browser worker. Open **Lineage explainer** in either **Procedure details** or **Database map**. Select an object on the left or type a question. Use the schema name to distinguish objects with the same name.
 
 Try these questions with the package in `testing/pkg_upd_source4.sql` and the default `TRREPS` schema.
 
@@ -69,7 +93,9 @@ Try these questions with the package in `testing/pkg_upd_source4.sql` and the de
 
 Follow a linked object to ask about it, use **Back** to return, or select **View graph**. In a detailed analysis, click a file and line to open the source. In a database map, **Inspect SQL from Oracle** looks up the selected statement or definition and checks that the source still matches the scan. Use **Refresh** once for older snapshots that lack this evidence.
 
-Answers use a fixed set of question patterns and the loaded source code. No AI service is required. The explainer never executes the analyzed SQL. A path shows one shortest known route to each visible starting point. Unavailable definitions, dynamic SQL built at runtime, and unselected schemas can leave gaps. A possible write does not prove that it ran. When a wildcard or an omitted INSERT column list prevents a reliable mapping, inspect the SQL for the unpaired values.
+Answers use a fixed set of question patterns and the loaded source code. No AI service is required. The explainer never executes the analyzed SQL. A path shows one shortest known route to each visible starting point. Unavailable definitions, SQL supplied at runtime, external code and unselected schemas can leave gaps. A possible write does not prove that it ran.
+
+For a cursor such as `FOR r IN (SELECT * FROM master WHERE active = 1)`, the explainer can follow the row through matching read-only `master%ROWTYPE` parameters in the same package to an `INSERT ... VALUES` statement. The cursor section shows the read and call line numbers. A parameter declaration alone does not establish a data source. When visible Oracle column metadata is available, SQL inspection expands wildcards and pairs values in an implicit INSERT with columns in dictionary order. Unmatched values remain unpaired when the counts differ or metadata is incomplete.
 
 ## Oracle Data Desk
 
@@ -78,7 +104,7 @@ Open **Applications → Data Desk** as a Flow Manager administrator or super-adm
 - **Export reports** runs a batch of read-only Oracle queries. **From / To dates** executes the query once per calendar day, including the end date. **One consolidated file** writes results in date order with one set of headings. You can also choose one file per day or one sheet per day in an Excel workbook. Preview the output folder tree before queueing. Choose Excel, CSV, TXT, or JSON and package the folders into a ZIP.
 - **Import SQL folder** scans a local folder and loads its `.sql` files into the batch. The selected folder and its subfolders become the relative output paths in the file preview and ZIP. Use the pencil beside a query to rename the report and its output file, or use **×** to remove the query from the batch. A batch can contain up to 50 queries.
 - In **Bind variables**, choose **Find binds in SQL** or **Add bind**. For example, set `:p_repdt` to **Report date** and `:p_input` to **Fixed value → Number** with value `1`. Oracle receives each day's report date as a `DATE` and reuses `1` wherever `:p_input` appears. Mark identifier values such as `00017` as **Text** to preserve the leading zeros. **Report date column** can add the day's date as the first output column or hide report-date columns. Saved workflows that use two date binds for one execution still run in **Two date binds (one run)** mode.
-- **Import data** previews an Excel or delimited file from your computer or Drive. Choose the worksheet and header row, or combine numbered sections with repeated headings. Load the destination table's Oracle columns and map your input fields. The worker validates values and inserts rows in one transaction.
+- **Import data** previews an Excel or delimited file from your computer or Drive. Choose the worksheet and header row, or combine numbered sections with repeated headings. Load the destination table's Oracle columns and map your input fields. For wide files, the preview shows 50 source columns at a time. You can filter the destination columns or page through them in groups of 25. Your mappings stay selected across pages and filters. The worker validates values and inserts rows in one transaction.
 - **Saved workflows** retain report definitions, dates, file settings, and import mappings. Save and edit SQL in Drive for revision history. A saved report batch uses its saved SQL snapshot. Reopen a Drive query to use newer SQL. Import workflows reuse the settings and mapping with a source file you choose for that run.
 - **Jobs** shows progress and cancellation, links to finished files, and an export re-run action. Downloads expire after seven days. Save a file to Drive to keep it under your storage quota.
 

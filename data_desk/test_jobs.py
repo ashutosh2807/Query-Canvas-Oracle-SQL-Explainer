@@ -28,7 +28,10 @@ class DataDeskJobTests(TestCase):
             issue_assignment(self.superuser, section=Section.FLOW, role=Role.ADMIN, user=account)
         self.client.force_login(self.owner)
         storage = self.enterContext(TemporaryDirectory())
-        self.enterContext(override_settings(ETL_ARTIFACT_ROOT=storage, DRIVE_STORAGE_ROOT=Path(storage) / "drive"))
+        self.enterContext(override_settings(
+            ETL_ARTIFACT_ROOT=storage, DRIVE_STORAGE_ROOT=Path(storage) / "drive",
+            DRIVE_RECOVERY_ROOT=self.enterContext(TemporaryDirectory()),
+        ))
         self.profiles = {
             "testing": {"dsn": "test-db.example.invalid/TEST", "user": "REPORTS", "password_env": "DATA_DESK_TEST_PASSWORD"},
         }
@@ -319,6 +322,7 @@ class DataDeskJobTests(TestCase):
             ("REPORT_DATE", "DATE", "N", None, None, 0, None, 7, "N", None, "NO", "AL32UTF8"),
         ]
         writer.getbatcherrors.return_value = []
+        writer.rowcount = 1
         session.operation.side_effect = lambda *_: nullcontext()
         session.connection.cursor.side_effect = [nullcontext(metadata), nullcontext(writer)]
 

@@ -22,6 +22,7 @@ class WorkerCommandTests(TestCase):
                 "DATABASE_URL": (path / "worker.sqlite3").as_uri().replace("file:", "sqlite:", 1),
                 "DJANGO_SETTINGS_MODULE": "querycanvas.settings",
                 "DRIVE_STORAGE_ROOT": str(path / "drive"),
+                "DRIVE_RECOVERY_ROOT": str(path / "recovery"),
                 "ETL_ARTIFACT_ROOT": str(path / "artifacts"),
                 "PYTHONIOENCODING": "utf-8",
                 "SECRET_KEY": "isolated-worker-test-key",

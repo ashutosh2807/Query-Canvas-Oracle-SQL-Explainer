@@ -120,6 +120,20 @@ test("Drive offers recovery for missing text and saves a local copy as a new rev
     assert.equal(persisted.id, entry.id);
     assert.equal(persisted.utf8_bom, true);
     assert.equal(persisted.content, sql);
+
+    // The old revision is still listed even if its contents are gone.
+    await page.route(`**/drive/api/entries/${entry.id}/versions/?page=1`, async route => {
+        const response = await route.fetch();
+        const result = await response.json();
+        result.versions[1].available = false;
+        await route.fulfill({ response, json: result });
+    });
+    await page.getByRole("button", { name: "Version history", exact: true }).click();
+    const panel = page.locator(".drive-version-history");
+    await panel.getByText("SELECT 2 FROM dual", { exact: true }).waitFor({ timeout: 5000 });
+    assert.equal(await panel.getByRole("button", { name: "Changes", exact: true }).isDisabled(), true);
+    await panel.getByRole("button", { name: /Version 1 · Unavailable/ }).click();
+    await panel.getByText("The saved contents of this version are unavailable.").waitFor({ timeout: 5000 });
 });
 
 test("SQL and workflow editors save to Drive and reopen in another browser session", { timeout: 75000 }, async (t) => {

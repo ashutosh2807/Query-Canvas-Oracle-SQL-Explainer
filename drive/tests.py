@@ -23,7 +23,10 @@ class DriveTests(TestCase):
         private_files = TemporaryDirectory()
         self.addCleanup(private_files.cleanup)
         self.storage = Path(private_files.name)
-        setting = override_settings(DRIVE_STORAGE_ROOT=self.storage, DRIVE_DEFAULT_QUOTA_BYTES=1024 ** 2)
+        setting = override_settings(
+            DRIVE_STORAGE_ROOT=self.storage, DRIVE_RECOVERY_ROOT=self.enterContext(TemporaryDirectory()),
+            DRIVE_DEFAULT_QUOTA_BYTES=1024 ** 2,
+        )
         setting.enable()
         self.addCleanup(setting.disable)
         users = get_user_model()

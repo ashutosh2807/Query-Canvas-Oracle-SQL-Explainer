@@ -4,7 +4,7 @@ from etl.views import dashboard as flow_manager
 
 from querycanvas.session_activity import session_activity
 from organization.views import access as legacy_organization_access
-from procedure_views import procedure_analyze, procedure_schemas, procedure_workbench
+from procedure_views import procedure_analyze, procedure_containers, procedure_schemas, procedure_workbench
 from procedure_map_views import procedure_map
 from procedure_evidence_views import procedure_evidence
 from views import (
@@ -36,6 +36,7 @@ urlpatterns = [
     path("business-intelligence/", business_intelligence, name="business_intelligence"),
     path("procedures/", procedure_workbench, name="procedure_workbench"),
     path("procedures/schemas/", procedure_schemas, name="procedure_schemas"),
+    path("procedures/containers/", procedure_containers, name="procedure_containers"),
     path("procedures/map/", procedure_map, name="procedure_map"),
     path("procedures/evidence/", procedure_evidence, name="procedure_evidence"),
     path("procedures/analyze/", procedure_analyze, name="procedure_analyze"),

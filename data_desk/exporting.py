@@ -429,6 +429,8 @@ def _report_columns(output, headers, batches, day):
     result = [name for index, name in enumerate(names) if index not in omitted]
     if include:
         result.insert(0, "report_date")
+    elif not result:
+        raise ValueError("Hiding report_date would leave no columns. Keep report_date or select more columns.")
 
     def projected_batches():
         for batch in batches:
@@ -465,7 +467,17 @@ def _select(session, sql, binds):
 
         def batches():
             while rows := cursor.fetchmany():
-                yield [tuple(session._result(value) if hasattr(value, "read") else value for value in row) for row in rows]
+                # Fetch lightweight LOB locators in bulk, but let the writer
+                # check size and cancellation between materialized LOB rows.
+                start = 0
+                for index, row in enumerate(rows):
+                    if any(hasattr(value, "read") for value in row):
+                        if start < index:
+                            yield rows[start:index]
+                        yield (tuple(session._result(value) if hasattr(value, "read") else value for value in row),)
+                        start = index + 1
+                if start < len(rows):
+                    yield rows[start:] if start else rows
 
         yield headers, batches()
 
