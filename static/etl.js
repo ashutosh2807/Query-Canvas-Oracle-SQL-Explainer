@@ -107,10 +107,18 @@
 
     function mountDashboard() {
         const calendar = byId("etlCalendar");
+        // The calendar only renders on the Run timeline tab.
+        if (!calendar) return;
         const selected = calendar.dataset.selected;
         const today = calendar.dataset.today;
         const [year, month] = selected.split("-").map(Number);
         const first = new Date(Date.UTC(year, month - 1, 1));
+        // Planned run days and holiday names come from the server for this month only,
+        // so the marks are shown while the calendar shows the month they were drawn for.
+        const readJson = (id) => { const node = byId(id); try { return node ? JSON.parse(node.textContent) : {}; } catch (error) { return {}; } };
+        const marks = readJson("etlCalendarMarks");
+        const holidayNames = readJson("etlCalendarHolidays");
+        const markedMonth = month;
         const monthFormat = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
         const dayFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
         function renderCalendar() {
@@ -128,9 +136,17 @@
             for (let n = 1; n <= lastDay; n++) {
                 const date = new Date(Date.UTC(year, month, n));
                 const iso = date.toISOString().slice(0, 10);
-                const link = el("a", { href: `?date=${iso}&tab=runs`, "aria-label": dayFormat.format(date) }, String(n));
+                const label = dayFormat.format(date);
+                // `month` here is zero-based; the server's marks are for the month first shown.
+                const shown = month + 1 === markedMonth && year === first.getUTCFullYear();
+                const holiday = holidayNames[iso] || "";
+                const planned = shown ? marks[iso] || 0 : 0;
+                const link = el("a", { href: `?date=${iso}&tab=runs`, "aria-label": `${label}${holiday ? `, ${holiday}` : ""}${planned ? `, ${planned} planned job${planned === 1 ? "" : "s"}` : ""}` },
+                    String(n), planned ? el("small", { className: "etl-calendar-runs" }, String(planned)) : null);
                 if (iso === selected) link.setAttribute("aria-current", "date");
                 if (iso === today) link.dataset.today = "true";
+                if (holiday) { link.dataset.holiday = "true"; link.title = `Holiday: ${holiday}`; }
+                if (planned) link.dataset.planned = "true";
                 grid.append(link);
             }
             calendar.replaceChildren(header, grid);
@@ -875,23 +891,21 @@
                 button("Test workflow", () => queue("test"), { disabled: !profile?.test_available, title: profile?.test_available ? "Queue on the test profile" : "No test profile configured" }));
             const runForm = el("form", {}, el("h3", {}, `Run once · v${editor.revision}`), field("Report date", date), controls);
             runForm.addEventListener("submit", (event) => { event.preventDefault(); queue("execute"); });
-            const time = input(schedule.time || "08:00", null, { type: "time", required: true });
-            const zone = input(schedule.timezone || "Asia/Kolkata", null, { required: true });
-            const offset = input(schedule.report_offset ?? 0, null, { type: "number", step: 1, required: true });
-            const enabled = checkbox("Enable daily schedule", schedule.enabled);
+            const builder = window.etlSchedule.form(schedule, { profiles: Object.keys(editor.profiles || {}), profile: publishedProfile });
+            const enabled = checkbox("Enable this schedule", schedule.enabled);
             const save = el("button", { type: "submit", className: "button button-small button-outline" }, "Save schedule");
-            const scope = el("form", {}, el("h3", {}, "Daily schedule"), enabled,
-                el("div", { className: "etl-field-pair" }, field("Local time", time), field("Time zone", zone)),
-                field("Report date offset (days)", offset, "Use −1 to process the previous day."),
+            const scope = el("form", { className: "etl-schedule-scope" }, el("h3", {}, "Schedule"), enabled,
                 el("small", {}, `Saving pins this schedule to version ${editor.revision}.`),
-                schedule.revision ? el("small", {}, `Current schedule: v${schedule.revision}${schedule.next_occurrence_at ? ` · Next run ${dateTime(schedule.next_occurrence_at)}` : ""}`) : null,
-                save);
+                schedule.revision ? el("small", {}, `Current schedule: v${schedule.revision}${schedule.next_occurrence_at ? ` · Next run ${dateTime(schedule.next_occurrence_at)}` : ""}${schedule.description ? ` · ${schedule.description}` : ""}`) : null,
+                schedule.warning ? el("p", { className: "etl-feedback", "data-error": "true" }, schedule.warning) : null,
+                builder.element, save);
             scope.addEventListener("submit", async (event) => {
                 event.preventDefault();
+                if (!builder.validate()) return;
                 save.disabled = true;
                 try {
-                    const payload = { time: time.value, timezone: zone.value, enabled: enabled.querySelector("input").checked,
-                        report_offset: Number(offset.value), inputs: serializeInputs(), revision: editor.revision };
+                    const payload = { ...builder.read(), enabled: enabled.querySelector("input").checked,
+                        inputs: serializeInputs(), revision: editor.revision };
                     const updated = await api(`flows/${editor.id}/schedule/`, payload);
                     editor.schedule = updated.schedule || { ...payload, ...updated };
                     showFeedback(notices, "Schedule saved.");
@@ -955,7 +969,8 @@
                     const block = el("div", { className: "etl-step" }, card, el("div", { className: "etl-run-status" },
                         statusTag(label), event?.row_count == null ? null : el("small", {}, `${event.row_count} row${event.row_count === 1 ? "" : "s"}`)));
                     if (events.length && events.some((event) => event.detail || event.started_at || event.row_count != null)) {
-                        const details = el("details", { className: "etl-event-details", open: eventDetailsOpen.has(step.id) },
+                        const failed = run.failure?.step_id === step.id;
+                        const details = el("details", { className: "etl-event-details", open: eventDetailsOpen.has(step.id) || failed, "data-failed": String(failed) },
                             el("summary", {}, events.length === 1 ? "Step details" : `${events.length} executions`));
                         const attempts = el("ol", {});
                         const earlier = button("Show earlier executions", () => {
@@ -1003,14 +1018,22 @@
         function renderDetails(run) {
             const items = [
                 ["Mode", run.mode === "test" ? "Test" : "Execute"],
+                ["Started by", run.group_run_url ? el("span", {}, "A job group · ", el("a", { href: run.group_run_url }, "open the group run"))
+                    : run.triggered_by_schedule ? "Its schedule" : "A user"],
                 ["Queued", dateTime(run.created_at || run.queued_at)],
                 ["Started", dateTime(run.started_at)], ["Finished", dateTime(run.finished_at)],
                 ["Run time", duration(run.runtime_ms ?? run.duration_ms)],
             ];
+            if (run.attempt > 1) items.push(["Try", `${run.attempt} · an automatic retry`]);
             if (run.affected_rows != null) items.push(["Rows affected", run.affected_rows.toLocaleString()]);
             const details = el("dl", { className: "etl-dl" });
             for (const [label, value] of items) details.append(el("dt", {}, label), el("dd", {}, value));
             summary.replaceChildren(details);
+            if (run.failure?.step_id) {
+                summary.append(el("div", { className: "etl-failure-card", role: "alert" },
+                    el("strong", {}, `Failed at step ${run.failure.index} of ${run.failure.total}: ${run.failure.title}`),
+                    el("p", {}, run.failure.error || "")));
+            }
             if (run.error) summary.append(el("p", { className: "etl-feedback", "data-error": true }, run.error));
             if (run.status === "succeeded" && run.affected_rows === 0) {
                 summary.append(el("p", { className: "etl-feedback" },
