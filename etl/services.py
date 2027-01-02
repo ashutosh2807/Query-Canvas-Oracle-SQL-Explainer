@@ -3,7 +3,7 @@
 import hashlib
 import json
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -16,7 +16,9 @@ from sqlglot.errors import SqlglotError
 from organization.access import can_manage
 from organization.models import Section
 
-from .models import Flow, FlowRevision, FlowRun, FlowSchedule, FlowTableUse
+from .models import (
+    Flow, FlowRevision, FlowRun, FlowSchedule, FlowTableUse, JobGroup, JobGroupRun,
+)
 
 
 class FlowServiceError(ValueError):
@@ -104,7 +106,7 @@ def analyze_definition(definition, profile, dependencies):
         if step["kind"] == "subflow":
             child = dependencies[str(step["flow"])]
             key = f"flow:{child.flow_id}"
-            node(key, f"{child.name} · v{child.number}", "subflow")
+            node(key, f"{child.name} \u00b7 v{child.number}", "subflow")
             edges.append({"source": path, "target": key, "label": "calls"})
             for item in child.lineage.get("nodes", []):
                 nested = key if item["id"] == "flow" else f"{key}/{item['id']}"
@@ -252,36 +254,88 @@ def enqueue(revision, report_date, inputs, user, *, mode=FlowRun.Mode.EXECUTE, s
     return FlowRun.objects.create(**attributes)
 
 
+def schedule_config(schedule):
+    """The full validated configuration behind a stored job schedule."""
+    from .scheduling import record_config
+
+    parts = {**(schedule.options or {})}
+    parts["day_rules"] = parts.get("day_rules") or {"when_closed": "next_working_day"}
+    config = record_config(schedule.rule, parts)
+    return {
+        **config, "time": schedule.time.strftime("%H:%M"), "timezone": schedule.timezone,
+        "report_offset": schedule.report_offset, "enabled": schedule.enabled, "inputs": schedule.inputs,
+    }
+
+
 def next_occurrence(clock, zone_name, after):
-    zone = ZoneInfo(zone_name)
-    local = after.astimezone(zone)
-    candidate = datetime.combine(local.date(), clock, tzinfo=zone)
-    if candidate.timestamp() <= after.timestamp():
-        candidate = datetime.combine(local.date() + timedelta(days=1), clock, tzinfo=zone)
-    return candidate.astimezone(UTC)
+    """The next daily occurrence at a local clock time (kept for callers and tests)."""
+    return _next_occurrence({"time": clock, "timezone": zone_name, "rule": {}, "day_rules": {}, "repeat": {}, "holiday": {"check": False}}, after)
+
+
+def _next_occurrence(config, after, holidays=None):
+    from .scheduling import next_occurrence as engine_next
+
+    try:
+        return engine_next(config, after, holidays)
+    except ValueError:
+        # An unevaluable rule must never wedge the whole scheduler.
+        return None, {"error": "This schedule could not be evaluated."}
+
+
+def _holiday_set(config, profile, *, now, refresh):
+    from .holidays import lookup
+
+    dates, names, warning = lookup(config.get("holiday") or {}, profile, now=now, refresh=refresh)
+    return frozenset(dates), names, warning
+
+
+def _business_date(occurrence, schedule_info, zone_name):
+    """The report date is the calendar date the occurrence was planned for.
+
+    When a closed day shifted the run, ``schedule_info['shifted_from']`` keeps
+    the original date so a month-end job still reports for the month end.
+    """
+    from zoneinfo import ZoneInfo
+
+    shifted = (schedule_info or {}).get("shifted_from")
+    local = date.fromisoformat(shifted) if shifted else occurrence.astimezone(ZoneInfo(zone_name)).date()
+    return local
+
+
+def _advance(schedule, following, info, warning):
+    return FlowSchedule.objects.filter(
+        pk=schedule.pk, next_occurrence_at=schedule.next_occurrence_at, enabled=True,
+    ).update(next_occurrence_at=following, next_info=info or {}, warning=warning[:400])
 
 
 def schedule_due(now=None, *, limit=100):
-    """Publish missed occurrences in order, retaining their original report dates."""
+    """Publish missed occurrences in order, retaining their business dates.
+
+    Handles every frequency in ``etl.scheduling`` plus intraday repeats. Holiday
+    tables are refreshed here, in the worker, and never from a web request.
+    """
     now = now or timezone.now()
     count = 0
     due = FlowSchedule.objects.filter(enabled=True, next_occurrence_at__lte=now).order_by("next_occurrence_at")
-    for schedule_id in due.values_list("pk", flat=True)[:limit]:
+    for schedule_id in list(due.values_list("pk", flat=True))[:limit]:
         while count < limit:
             with transaction.atomic():
                 schedule = FlowSchedule.objects.select_related("flow", "edited_by", "revision").get(pk=schedule_id)
                 occurrence = schedule.next_occurrence_at
                 if not schedule.enabled or occurrence is None or occurrence > now:
                     break
-                following = next_occurrence(schedule.time, schedule.timezone, occurrence)
-                if not FlowSchedule.objects.filter(
-                    pk=schedule.pk, next_occurrence_at=occurrence, enabled=True,
-                ).update(next_occurrence_at=following):
-                    break
                 revision = schedule.revision or current_revision(schedule.flow)
-                report_date = occurrence.astimezone(ZoneInfo(schedule.timezone)).date() + timedelta(
-                    days=schedule.report_offset
-                )
+                config = schedule_config(schedule)
+                holidays, _, warning = _holiday_set(config, revision.profile, now=now, refresh=True)
+                following, info = _next_occurrence(config, occurrence, holidays)
+                if following is None:
+                    # Stop a broken schedule rather than firing it every tick.
+                    _advance(schedule, None, {}, "This schedule could not be evaluated. Edit and re-enable it.")
+                    break
+                if not _advance(schedule, following, info, warning):
+                    break
+                business_date = _business_date(occurrence, schedule.next_info, schedule.timezone)
+                report_date = business_date + timedelta(days=schedule.report_offset)
                 try:
                     if not can_manage(schedule.edited_by, Section.FLOW):
                         raise FlowServiceError("The schedule owner's Flow Manager access has ended.")
@@ -301,5 +355,156 @@ def schedule_due(now=None, *, limit=100):
     return count
 
 
+def group_schedule_due(now=None, *, limit=50):
+    """Publish missed job-group occurrences exactly as job schedules are."""
+    from .groups import group_config, start_group_run
+
+    now = now or timezone.now()
+    count = 0
+    # A lower group order is served first when several groups are due together.
+    due = JobGroup.objects.filter(enabled=True, next_occurrence_at__lte=now).order_by("priority", "next_occurrence_at")
+    for group_id in list(due.values_list("pk", flat=True))[:limit]:
+        while count < limit:
+            with transaction.atomic():
+                group = JobGroup.objects.get(pk=group_id)
+                occurrence = group.next_occurrence_at
+                if not group.enabled or occurrence is None or occurrence > now:
+                    break
+                config = group_config(group)
+                holidays, _, warning = _holiday_set(config, _group_profile(group), now=now, refresh=True)
+                following, info = _next_occurrence(config, occurrence, holidays)
+                if following is None:
+                    JobGroup.objects.filter(pk=group.pk).update(next_occurrence_at=None)
+                    break
+                if not JobGroup.objects.filter(pk=group.pk, next_occurrence_at=occurrence, enabled=True).update(
+                    next_occurrence_at=following, schedule={**group.schedule, "info": info or {}, "warning": warning[:400]},
+                ):
+                    break
+                business_date = _business_date(occurrence, (group.schedule or {}).get("info"), config["timezone"])
+                try:
+                    start_group_run(group, group.owner, report_date=business_date + timedelta(days=config["report_offset"]),
+                                     trigger=JobGroupRun.Trigger.SCHEDULED, scheduled_for=occurrence)
+                except ValueError as error:
+                    JobGroupRun.objects.get_or_create(
+                        group=group, scheduled_for=occurrence, defaults=dict(
+                            requested_by=group.owner, trigger=JobGroupRun.Trigger.SCHEDULED, status=FlowRun.Status.FAILED,
+                            report_date=business_date, error=str(error)[:1200], finished_at=now,
+                        ),
+                    )
+                count += 1
+    return count
+
+
+def _group_profile(group):
+    items = list(group.items.select_related("flow").order_by("order"))
+    return (items[0].flow.profile if items else "") or ""
+
+
+def retry_due(now=None, *, limit=50):
+    """Queue automatic retries whose wait has ended and drop those no longer needed."""
+    now = now or timezone.now()
+    count = 0
+    waiting = FlowSchedule.objects.exclude(pending_retry={}).select_related("flow", "edited_by").order_by("pk")
+    for schedule_id in list(waiting.values_list("pk", flat=True)):
+        if count >= limit:
+            break
+        with transaction.atomic():
+            schedule = FlowSchedule.objects.select_related("flow", "edited_by", "revision").get(pk=schedule_id)
+            pending = schedule.pending_retry or {}
+            if not pending or _due_at(pending.get("due_at")) > now:
+                continue
+            run = FlowRun.objects.filter(pk=pending.get("run")).select_related("revision").first()
+            schedule.pending_retry = {}
+            if run is None or run.status != FlowRun.Status.FAILED:
+                schedule.save(update_fields=("pending_retry",))
+                continue
+            # A manual or later run that already succeeded for this date makes the retry unnecessary.
+            superseded = FlowRun.objects.filter(
+                flow=run.flow, report_date=run.report_date, status=FlowRun.Status.SUCCEEDED,
+                finished_at__gt=run.finished_at,
+            ).exists() or FlowRun.objects.filter(
+                flow=run.flow, report_date=run.report_date, status__in=(FlowRun.Status.QUEUED, FlowRun.Status.RUNNING),
+            ).exists()
+            if superseded:
+                schedule.warning = ""
+                schedule.save(update_fields=("pending_retry", "warning"))
+                continue
+            attempts = (schedule_config(schedule).get("retry") or {}).get("attempts", 1)
+            # A retry is not a calendar occurrence: it must never be deduplicated
+            # against the failed attempt, so it carries no ``scheduled_for``.
+            retry = enqueue(
+                run.revision, run.report_date, run.inputs, run.requested_by or schedule.edited_by,
+                schedule=schedule,
+            )
+            retry.attempt, retry.retry_of, retry.failure = run.attempt + 1, run, {}
+            retry.save(update_fields=("attempt", "retry_of", "failure"))
+            schedule.warning = f"Try {run.attempt} of {attempts} failed. Try {retry.attempt} is queued."
+            schedule.save(update_fields=("pending_retry", "warning"))
+            count += 1
+    return count
+
+
+def iso(value):
+    return value.isoformat()
+
+
+def _due_at(value):
+    try:
+        return datetime.fromisoformat(value) if isinstance(value, str) else now_never()
+    except ValueError:
+        return now_never()
+
+
+def now_never():
+    return datetime.max.replace(tzinfo=UTC)
+
+
+def plan_retry(run_id, *, now=None):
+    """After a scheduled run fails, queue its retry or flag that a manual run is needed."""
+    now = now or timezone.now()
+    run = FlowRun.objects.filter(pk=run_id).select_related("schedule", "revision", "flow").first()
+    schedule = run.schedule if run else None
+    if not schedule or run.mode != FlowRun.Mode.EXECUTE:
+        return
+    if run.status == FlowRun.Status.SUCCEEDED:
+        if schedule.pending_retry or schedule.warning:
+            schedule.pending_retry, schedule.warning = {}, ""
+            schedule.save(update_fields=("pending_retry", "warning"))
+        return
+    if run.status != FlowRun.Status.FAILED:
+        return  # cancelled or uncertain runs are for a person to decide
+    retry = (schedule_config(schedule).get("retry") or {}).get("attempts", 1)
+    if run.attempt < retry:
+        minutes = (schedule_config(schedule).get("retry") or {}).get("interval_minutes", 5)
+        schedule.pending_retry = {"run": str(run.id), "due_at": iso(now + timedelta(minutes=minutes)), "attempt": run.attempt + 1}
+        schedule.warning = f"Try {run.attempt} of {retry} failed. Retrying in {minutes} min."
+    else:
+        schedule.pending_retry = {}
+        schedule.warning = f"Try {run.attempt} of {retry} failed. This job now needs a manual run."
+    schedule.save(update_fields=("pending_retry", "warning"))
+
+
 def schedule_defaults():
-    return {"enabled": False, "time": "06:00", "timezone": settings.TIME_ZONE, "report_offset": 0, "inputs": {}}
+    from .scheduling import default_config
+
+    return {"enabled": False, "time": "06:00", "timezone": settings.TIME_ZONE, "report_offset": 0, "inputs": {},
+            **default_config()}
+
+
+def schedule_data(schedule):
+    """JSON for the designer and dashboards."""
+    from .scheduling import describe
+
+    if not schedule:
+        return schedule_defaults()
+    config = schedule_config(schedule)
+    try:
+        text = describe(config)
+    except Exception:
+        text = ""
+    return {
+        **config, "enabled": schedule.enabled, "inputs": schedule.inputs,
+        "next_occurrence_at": schedule.next_occurrence_at, "next_info": schedule.next_info,
+        "revision": schedule.revision.number if schedule.revision_id else None,
+        "pending_retry": schedule.pending_retry, "warning": schedule.warning, "description": text,
+    }

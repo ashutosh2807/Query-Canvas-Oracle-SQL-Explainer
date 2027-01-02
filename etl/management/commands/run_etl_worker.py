@@ -14,9 +14,11 @@ from data_desk.jobs import process_job as process_transfer
 from data_desk.jobs import prune_jobs
 
 from ...connection_service import claim_probe, process_probe, schedule_probes
-from ...models import FlowRun, MetadataJob
+from ...groups import advance
+from ...holidays import refresh_all
+from ...models import FlowRun, JobGroupRun, MetadataJob
 from ...oracle import OracleConfigurationError
-from ...services import schedule_due
+from ...services import group_schedule_due, retry_due, schedule_due
 from ...worker import claim_metadata, claim_next, heartbeat, process_metadata, process_run, recover_stale
 
 
@@ -42,7 +44,7 @@ class Command(BaseCommand):
         if not 1 <= workers <= 32:
             raise CommandError("Choose between 1 and 32 worker slots.")
         if not 1 <= data_workers <= 16:
-            raise CommandError("Choose between 1 and 16 Data Desk transfer slots.")
+            raise CommandError("Choose between 1 and 16 Data Desk workers.")
         self.stdout.write(f"ETL worker started with {workers} workflow slots and {data_workers} Data Desk transfer slots.")
         running = {}
         oracle_check = None
@@ -65,8 +67,8 @@ class Command(BaseCommand):
                             error = future.exception()
                             if error:
                                 self.stderr.write(f"Worker job {job_id} stopped: {type(error).__name__}")
-                        else:
-                            active[handler].append(job_id)
+                            else:
+                                active[handler].append(job_id)
                     try:
                         now = timezone.now()
                         heartbeat(active[process_run])
@@ -80,7 +82,15 @@ class Command(BaseCommand):
                                 schedule_probes(now)
                             except OracleConfigurationError:
                                 pass  # Settings reports the configuration error.
+                            try:
+                                refresh_all(now=now)
+                            except OperationalError:
+                                raise
+                            except Exception:
+                                self.stderr.write("A holiday table could not be refreshed.")
                             schedule_due(now)
+                            group_schedule_due(now)
+                            retry_due(now)
                             recover_stale(now - timedelta(minutes=3))
                             MetadataJob.objects.filter(
                                 status=FlowRun.Status.RUNNING, created_at__lt=now - timedelta(minutes=10),
@@ -128,8 +138,11 @@ class Command(BaseCommand):
                             raise
                         sleep(0.2)
                         continue
+                    # Job groups advance one job at a time between claim cycles.
+                    advance(timezone.now())
                     if options["once"] and not running and oracle_check is None:
-                        break
+                        if not JobGroupRun.objects.filter(status__in=("queued", "running")).exists():
+                            break
                     sleep(0.4 if running or oracle_check else 1)
             except KeyboardInterrupt:
                 self.stdout.write("Finishing the current Oracle jobs before stopping.")

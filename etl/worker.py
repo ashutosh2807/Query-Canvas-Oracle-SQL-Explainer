@@ -13,9 +13,9 @@ from django.utils import timezone
 from organization.access import can_manage
 from organization.models import Section
 
-from .models import FlowArtifact, FlowRun, FlowStepRun, MetadataJob
+from .models import FlowArtifact, FlowRun, FlowStepRun, MetadataJob, FlowRevision
 from .oracle import OracleConfigurationError, OracleOperationError, open_oracle
-from .services import enqueue, pinned_revision, table_parts
+from .services import enqueue, pinned_revision, plan_retry, table_parts
 
 
 log = logging.getLogger(__name__)
@@ -66,8 +66,9 @@ def claim_next():
     running = FlowRun.objects.filter(live, parent__isnull=True)
     for mode, resources in running.values_list("mode", "revision__resources"):
         active[mode].update(tuple(resource) for resource in resources)
+    # Jobs with a lower overall order are claimed first; ties keep queue order.
     queued = FlowRun.objects.filter(parent__isnull=True, status=FlowRun.Status.QUEUED).order_by(
-        "created_at", "id",
+        "revision__flow__priority", "created_at", "id",
     ).values_list("id", "mode", "revision__resources")
     for run_id, mode, resources in queued.iterator(chunk_size=64):
         if _conflicts(resources, active[mode]):
@@ -264,11 +265,31 @@ def process_run(run_id, *, shared_session=None):
     FlowRun.objects.filter(pk=run_id, status=FlowRun.Status.RUNNING).update(
         status=status, error=message, outputs=outputs if status == FlowRun.Status.SUCCEEDED else {},
         finished_at=finished, runtime_ms=int((finished - run.started_at).total_seconds() * 1000),
+        failure=_failure_summary(run_id) if status == FlowRun.Status.FAILED else {},
     )
     if status != FlowRun.Status.SUCCEEDED:
         for artifact in run.artifacts.all():
             (settings.ETL_ARTIFACT_ROOT / artifact.storage_key).unlink(missing_ok=True)
             artifact.delete()
+    if run.schedule_id:
+        plan_retry(run_id)
+
+
+def _failure_summary(run_id):
+    """Point at the step that failed so a timeline row can say where a run stopped."""
+    steps = list(FlowStepRun.objects.filter(run_id=run_id).order_by("pk"))
+    position = next((index for index, step in enumerate(steps, start=1) if step.status == "failed"), None)
+    if position is None:
+        return {}
+    step = steps[position - 1]
+    error = step.detail.get("error") if isinstance(step.detail, dict) else ""
+    # "Step 2 of 5" counts every step of the workflow, including the ones not reached.
+    definition = FlowRevision.objects.filter(runs__pk=run_id).values_list("definition", flat=True).first()
+    total = len(definition.get("steps") or []) if isinstance(definition, dict) else 0
+    return {
+        "step_id": step.step_id, "title": step.title, "path": step.path,
+        "error": str(error or "The step failed.")[:1200], "index": position, "total": max(total, len(steps)),
+    }
 
 
 def artifact_data(artifact):
