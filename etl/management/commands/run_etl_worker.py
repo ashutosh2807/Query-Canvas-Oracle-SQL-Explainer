@@ -44,7 +44,7 @@ class Command(BaseCommand):
         if not 1 <= workers <= 32:
             raise CommandError("Choose between 1 and 32 worker slots.")
         if not 1 <= data_workers <= 16:
-            raise CommandError("Choose between 1 and 16 Data Desk workers.")
+            raise CommandError("Choose between 1 and 16 Data Desk transfer slots.")
         self.stdout.write(f"ETL worker started with {workers} workflow slots and {data_workers} Data Desk transfer slots.")
         running = {}
         oracle_check = None
@@ -67,8 +67,8 @@ class Command(BaseCommand):
                             error = future.exception()
                             if error:
                                 self.stderr.write(f"Worker job {job_id} stopped: {type(error).__name__}")
-                            else:
-                                active[handler].append(job_id)
+                        else:
+                            active[handler].append(job_id)
                     try:
                         now = timezone.now()
                         heartbeat(active[process_run])

@@ -214,7 +214,7 @@ class ProcedureCatalogSnapshot(models.Model):
     result = models.JSONField()
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=("profile", "user", "schema"), name="etl_procedure_catalog_scope")]
+        constraints = [models.UniqueConstraint(fields=("user", "profile", "schema"), name="etl_procedure_catalog_scope")]
 
 
 class JobGroup(models.Model):
