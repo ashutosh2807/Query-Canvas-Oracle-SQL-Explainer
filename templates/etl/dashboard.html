@@ -63,7 +63,7 @@
                                     <td>
                                         {% if flow.schedule_text %}
                                             {{ flow.schedule_text }}
-                                        {% if flow.schedule_warning %}<small class="etl-job-warning">{{ flow.schedule_warning }}</small>{% endif %}
+                                            {% if flow.schedule_warning %}<small class="etl-job-warning">{{ flow.schedule_warning }}</small>{% endif %}
                                         {% else %}<small>Not scheduled</small>{% endif %}
                                     </td>
                                     <td>{% if flow.next_run %}<time datetime="{{ flow.next_run|date:'c' }}">{{ flow.next_run|date:'d M, H:i' }}</time>{% else %}—{% endif %}</td>
