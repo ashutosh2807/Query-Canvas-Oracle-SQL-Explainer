@@ -5,6 +5,7 @@ import os
 import re
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import date as dt_date, datetime, time as dt_time
 from decimal import Decimal
 from hashlib import sha256
 from importlib import import_module
@@ -369,6 +370,31 @@ class OracleSession:
             cursor.callproc(name, values + [output] if output is not None else values)
             return self._result(output.getvalue()) if output is not None else None
 
+    def holiday_dates(self, table, date_column, description_column, start, end):
+        """Read a holiday table inside a date window. Returns ``{date: description}``.
+
+        The statement is read-only. Date values that Oracle returns as TIMESTAMP
+        or VARCHAR in ISO form are accepted so a DATE column is not required.
+        """
+        owner, name = _split_table(table)
+        date_expr = _quote_identifier(_identifier(date_column))
+        target = _quote_identifier(name)
+        if owner:
+            target = f"{_quote_identifier(owner)}.{target}"
+        columns = [date_expr]
+        if description_column:
+            columns.append(_quote_identifier(_identifier(description_column)))
+        sql = f"SELECT {', '.join(columns)} FROM {target} WHERE {date_expr} >= :from_date AND {date_expr} <= :to_date"
+        binds = {"from_date": datetime.combine(start, dt_time()), "to_date": datetime.combine(end, dt_time(23, 59, 59))}
+        result = {}
+        with self.operation("holiday lookup"), self.connection.cursor() as cursor:
+            cursor.execute(sql, binds)
+            for row in cursor.fetchall():
+                day = _holiday_date(row[0])
+                if day is not None:
+                    result[day] = str(row[1]).strip() if len(row) > 1 and row[1] is not None else ""
+        return result
+
     def table_columns(self, owner, table):
         binds = {"owner": _identifier(owner) if owner else None, "table_name": _identifier(table)}
         with self.operation("column lookup"), self.connection.cursor() as cursor:
@@ -387,6 +413,31 @@ class OracleSession:
 
 def _quote_identifier(name):
     return '"' + name.replace('"', '""') + '"'
+
+
+def _split_table(table):
+    """Split ``OWNER.TABLE`` into validated identifiers; the owner may be absent."""
+    parts = str(table).strip().split(".")
+    if len(parts) == 1:
+        return None, _identifier(parts[0])
+    if len(parts) == 2:
+        return _identifier(parts[0]), _identifier(parts[1])
+    raise OracleConfigurationError("Enter a holiday table such as REPORTING.HOLIDAY_MASTER.")
+
+
+def _holiday_date(value):
+    """Accept DATE, TIMESTAMP and ISO text from a holiday date column."""
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, dt_date):
+        return value
+    if isinstance(value, str):
+        for form in ("%Y-%m-%d", "%d-%b-%Y", "%d-%m-%Y", "%d/%m/%Y"):
+            try:
+                return datetime.strptime(value.strip(), form).date()
+            except ValueError:
+                continue
+    return None
 
 
 def _metadata_identifier(name):
