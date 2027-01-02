@@ -106,7 +106,7 @@ def analyze_definition(definition, profile, dependencies):
         if step["kind"] == "subflow":
             child = dependencies[str(step["flow"])]
             key = f"flow:{child.flow_id}"
-            node(key, f"{child.name} \u00b7 v{child.number}", "subflow")
+            node(key, f"{child.name} · v{child.number}", "subflow")
             edges.append({"source": path, "target": key, "label": "calls"})
             for item in child.lineage.get("nodes", []):
                 nested = key if item["id"] == "flow" else f"{key}/{item['id']}"
