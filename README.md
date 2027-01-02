@@ -506,14 +506,55 @@ For environment profiles, set the named password variables on the worker. The we
 
 1. Open **Applications → Flow Manager → New workflow**. Choose a profile and declare the flow parameters. An input named `p_repdt` receives the chosen report date. OUT and INOUT values appear in the run details. Step output variables and `_row_count` can feed later SQL binds or decisions.
 2. Add SQL, decision, loop, Commit, subflow, or note blocks. For a guided INSERT, load the destination columns and map them to flow variables or a source query. To produce a workbook, add a Function block, enter the actual approved `SCHEMA.AS_XLSX.FUNCTION_NAME`, supply arguments in the function's signature order, choose BLOB, and enter the output filename. The completed run offers the file for download. Procedure blocks support positional inputs and one trailing OUT value.
-3. Publish and choose **Run & schedule**. Test uses the isolated connection and rolls back ordinary DML. Review whether approved routines commit internally before using them in Test. Daily schedules use a named time zone and a calendar-day report-date offset. Saving a schedule pins it to the current published revision. The worker catches up persisted missed occurrences when it restarts.
-4. **Run timeline** shows each workflow's latest attempt for the selected report date. **History** opens its earlier attempts. **Re-run** repeats the latest attempt's published revision, report date, inputs, and mode. A repeatable load should use a suitable `MERGE` key or another way to prevent duplicate inserts. **Recent** reopens workflows you last visited.
+3. Publish and choose **Run & schedule**. Test uses the isolated connection and rolls back ordinary DML. Review whether approved routines commit internally before using them in Test. A schedule follows the [banking calendar](#schedules-on-the-banking-calendar): how often, which days it may run, whether to skip holidays, the start time in a named time zone, repeats during the day, and automatic tries. **Preview the next runs** shows the dates before saving. Saving pins the schedule to the current published revision. The worker catches up persisted missed occurrences when it restarts.
+4. The **Flow Manager** page has five tabs. **Overview** is the [dashboard](#overview-dashboard) with graphs. **Run timeline** shows each job's latest attempt for the selected report date and the step a failed run stopped at. **History** opens earlier attempts and **Re-run** repeats the latest attempt's published revision, report date, inputs, and mode. A repeatable load should use a suitable `MERGE` key or another way to prevent duplicate inserts. **Jobs** lists every published job with its schedule, next run and overall order. **Job groups** links to the [job board](#job-groups-and-the-job-board). **Recent** reopens workflows you last visited.
 
 Run details show the rows Oracle reports for the run's own SQL write blocks. An `INSERT … SELECT` can complete with zero affected rows when the source query finds no matches for the report date. Enable **Require at least one affected row** on a write block that must change data. The block fails before its optional commit if it affects zero rows. The in-app **Walkthrough** includes a read-only example that returns the selected date from Oracle.
 
 Each attempt retains its revision, queue time, execution time, step status, row counts, and files. Child flows reuse a successful production run for the same revision, report date, and typed inputs. A Commit is required before calling a child after parent writes. Oracle commits and child workflow effects that completed earlier remain durable after a later failure.
 
 Independent workflows can run across worker slots. Flows reading or writing common tables are sequenced when one writes, and opaque routine calls reserve their Oracle profile until completion. Use Oracle grants and operational controls for synonyms, triggers, database links, or other dependencies invisible to SQL analysis. A run with an uncertain Oracle outcome blocks conflicting work until a Flow Manager administrator records reconciliation. Running cancellation takes effect at a step boundary, so the configured Oracle call timeout also governs responsiveness during a single long statement.
+
+### Schedules on the banking calendar
+
+A bank's "monthly" is the month end and its "yearly" is 31 March, so the schedule form starts from those meanings and lets you change any part of the rule. The same form is used for a job's schedule and for a job group's schedule.
+
+| How often | Runs on | You can change it to |
+| --- | --- | --- |
+| Daily | Every working day | Choose the weekdays, Saturdays and Sundays it may run |
+| Weekly | Friday | Any weekday |
+| Fortnightly | Every other Friday, counted from a first-run date | Any weekday and any first-run date |
+| Monthly | The last day of the month | The 1st, the last or first working day, a weekday such as the last Friday, or any date from 1 to 31 |
+| Quarterly | The last day of March, June, September and December | The same day choices and any set of months |
+| Half yearly | The last day of March and September | The same day choices and any set of months |
+| Yearly | 31 March, the financial year end | Any date of any one month or set of months |
+| Every N days | A fixed day count from a first-run date | Any count and first-run date |
+
+**Which days it may run** sets the weekdays (Monday to Friday by default), whether every Saturday or Sunday counts, and which Saturdays of the month are working Saturdays (1st, 3rd and 5th by default). **When the date is a closed day** chooses whether a closed day is skipped or the run moves to the next or the previous working day. Period-end jobs default to running earlier (previous working day); a plain daily job defaults to skipping.
+
+**Holidays**: tick **Do not run on holidays** and name the table in the database, for example `REPORTING.HOLIDAY_MASTER`, its date column (`HOLIDAY_DATE` by default), the description column (`DESCRIPTION`), and the Oracle connection that can read it. Choose whether a holiday is skipped or the run moves to the next or the previous working day. The worker reads that table once a day with a read-only query and keeps a copy in the application database, so pages never wait on Oracle for holidays. Holiday names appear on the run calendar and in the schedule preview. When the table cannot be read, jobs run without holiday checks and the job's schedule shows a warning.
+
+**Start time** is a local clock time in a named time zone, with a **report date offset** in days: a job with offset −1 processes the previous business day. A run's business (report) date stays the calendar date of the occurrence even when a closed day or a holiday moves the run.
+
+**Repeat during the day** runs the job continuously after the start time, every N minutes until a time of day. **If the job fails** sets the number of tries (1 to 10) and the minutes between tries. A try repeats the failed attempt's revision, report date and inputs. After the last try the job is marked as needing a manual run on the Overview tab, where **Run now** queues it again. A later successful or queued run for the same report date cancels a pending retry.
+
+**Preview the next runs** calls the same engine the worker uses, so what the preview shows is what will be queued, including holiday shifts.
+
+### Job groups and the job board
+
+A **job group** is an ordered chain of jobs that run one after another, such as an end-of-day sequence or a month-end reporting chain. Open **Flow Manager → Job board**. Drag a job from **Jobs not in a group** into a group, or between the cards of a group, to set where it runs. Each group has a name, a description, and a rule when a job fails: **stop the group** (the remaining jobs are skipped) or **continue with the next job**. A group can have its own schedule, so the whole chain starts on its dates. **Run now** starts a chain at once.
+
+The group-run page lists every job with its status, start and end time, the step it failed at and a link to its run. While the chain runs the page refreshes itself. **Cancel** stops the chain and asks the running job to stop. After the chain stops with a job unfinished, **Resume from this job** continues from the first job that did not succeed without repeating the finished jobs. Groups with run history cannot be deleted; untick their schedule to stop them.
+
+**Overall job order** on the board decides which job runs first when several jobs are waiting in the queue. Drag the jobs into the order you want; lower numbers run first. It is also shown as **Order** on the Jobs tab. Groups with a lower **Group order** are scheduled first.
+
+### Overview dashboard
+
+**Flow Manager → Overview** shows the last 7, 14, 30 or 90 days at a glance: jobs and groups, what is running and queued, the success rate, the average runtime of successful runs, and how many jobs need a manual run. Below the cards: **Runs per day** stacked by outcome, **Outcome mix**, **Runtime of the busiest jobs**, **Where runs fail** (the steps with the most failures), **Scheduled runs** for the next 14 days with holiday markers, and a **Jobs** table with each job's group, schedule, next run, last run, retry state and **Run now** for a job that needs a manual run. The overview refreshes every 15 seconds and reads only the application database, so it stays fast while the worker runs Oracle jobs.
+
+### When a job fails
+
+Every failed run records the step it stopped at. The run page opens on the failed step and shows **Failed at step X of Y** with the Oracle error. The run timeline puts the same line under the job, the Overview's **Where runs fail** ranks the steps that fail most, and a group-run page marks the job that stopped a chain. Each try is shown as `try N`, so a job that failed three times is easy to tell from a job that failed once.
 
 ## Drive and access
 
