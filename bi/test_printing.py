@@ -17,7 +17,7 @@ import pypdfium2
 from organization.access import issue_assignment
 from organization.models import Role, Section
 
-from . import datasets
+from . import datasets, node_runtime
 from .views import SAMPLE
 
 
@@ -89,7 +89,7 @@ class PaginatedReportTests(TestCase):
         self.reader.groups.clear()
         self.post(self.viewer, self.printer, request, 404)
 
-    @skipUnless(which("node"), "Server-side spreadsheet formulas require Node.js")
+    @skipUnless(which(node_runtime.executable()), "Server-side spreadsheet formulas require Node.js")
     def test_scoped_pdf_recalculates_formulas_after_filtering(self):
         request = self.publish(
             sheet={"cells": {"D1": "Margin", "D2": "=B2-C2", "E2": "North-only note"}},
@@ -303,7 +303,7 @@ class PaginatedReportTests(TestCase):
         url = reverse("bi:personal", args=[request["id"]])
         self.post(self.viewer, url, {"revision":1, "name":"Too wide", "sheet":{"cells":{"CV1":"Label"}}}, 400)
 
-    @skipUnless(which("node"), "Server-side spreadsheet formulas require Node.js")
+    @skipUnless(which(node_runtime.executable()), "Server-side spreadsheet formulas require Node.js")
     def test_linked_tables_are_scoped_and_limited_and_cannot_overlap(self):
         self.enterContext(self.settings(ETL_ARTIFACT_ROOT=self.enterContext(TemporaryDirectory())))
         key = datasets.create_dataset(self.owner, {
@@ -426,7 +426,7 @@ class PaginatedReportTests(TestCase):
             items[0] = {**top, "kind": "line", **altered}
             self.post(self.client, self.printer, {"draft": draft}, 400)
 
-    @skipUnless(which("node"), "Server-side spreadsheet formulas require Node.js")
+    @skipUnless(which(node_runtime.executable()), "Server-side spreadsheet formulas require Node.js")
     def test_design_field_bound_to_cross_sheet_lookup_and_scoped_data(self):
         request = self.publish(book={"sheets": [{"name": "Data"}, {"name": "Summary", "sheet": {
             "cells": {"A1": '=VLOOKUP(TRIM("  West  "),Data!A2:C7,2,FALSE)',

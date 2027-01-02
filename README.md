@@ -230,7 +230,7 @@ The screenshot shows the setup. To run an export, use a configured Oracle connec
 
 ## Run the application
 
-Use **Python 3.12+** and **Node.js 20+**. The commands below use PowerShell. Keep your database, `.env`, real SQL and recovery files private.
+Use **Python 3.12+**. Server-side BI formulas also use **Node.js** on the web and worker hosts. Windows x64 users can [prepare a portable copy](#portable-nodejs-for-bi-reports) with one command. People viewing reports only need a browser. Keep your database, `.env`, real SQL and recovery files private.
 
 **1. Install the web app and worker dependencies**
 
@@ -277,6 +277,34 @@ From the same project directory, run the worker for Oracle connection checks, sc
 
 Both processes must use the same database and keys. To connect Oracle, open **Settings → Oracle connections**, save a profile and wait for **Live**. [Configure profiles and workflow permissions](#oracle-flow-manager).
 
+### Portable Node.js for BI reports
+
+If your server already has an approved Node.js installation, skip the setup command and run the check below. On **Windows x64**, you can keep the formula runtime inside the DATACanvas folder without a system installer, PATH changes, npm or a separate Node service.
+
+From the project folder on a connected computer, run the following once.
+
+```powershell
+.\.venv\Scripts\python.exe -m bi.node_runtime --bundle
+```
+
+This downloads the official [Node.js Windows x64 archive](https://nodejs.org/dist/v24.24.0/), checks it against the [published SHA-256 digest](https://nodejs.org/dist/v24.24.0/SHASUMS256.txt), and keeps only `node.exe` and `LICENSE`. The web app and worker never download a runtime on startup.
+
+**For an offline server**, transfer `dist/DATACanvas-node-v24.24.0-win-x64.zip` through your approved software distribution process. From the server's project root, extract it alongside `manage.py` on each host.
+
+```powershell
+Expand-Archive -LiteralPath .\DATACanvas-node-v24.24.0-win-x64.zip -DestinationPath .
+```
+
+If IT supplies the original Node.js archive instead, run `python -m bi.node_runtime --archive .\node-v24.24.0-win-x64.zip` in the activated environment. Keep the runtime directory writable only by trusted administrators. The generated `runtime` and `dist` folders are excluded from Git.
+
+**Verify the installation** under the web and worker accounts after configuring `.env`. Restart both services if they are already running.
+
+```powershell
+.\.venv\Scripts\python.exe manage.py check_bi_runtime
+```
+
+The check prints the selected executable and tests a formula in both preview and worker mode. An explicit `DATACANVAS_NODE` path in `.env` takes priority, followed by the project runtime on Windows, PATH and the standard Windows installation folders. Use a managed Node.js installation on Linux and macOS. When upgrading DATACanvas, rerun the check and prepare the matching runtime if the pinned version changed.
+
 <details>
 <summary><strong>Linux and macOS</strong></summary>
 
@@ -293,7 +321,7 @@ The bundled `django_offline_packages` directory contains older wheels and only p
 python -m pip download --only-binary=:all: --dest wheelhouse -r requirements.txt -r requirements-etl.txt
 ```
 
-Transfer the project, `wheelhouse`, Python and Node.js to the offline machine. Create the virtual environment, run the following command in place of the online install, then continue with step 2.
+Transfer the project, `wheelhouse`, Python and your chosen BI runtime to the offline machine. Create the virtual environment, run the following command in place of the online install, then continue with step 2.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install --no-index --find-links wheelhouse -r requirements.txt -r requirements-etl.txt
@@ -435,7 +463,7 @@ Choose **Download → PDF** for every printed page in the current batch. Beyond 
 
 ### Troubleshoot an office installation
 
-- Run `python manage.py check_bi_runtime` under each service account to verify real workbook calculations. If Node.js is missing from a service's PATH, set `DATACANVAS_NODE` in `.env` to the full executable path and restart the web and worker services. [BI setup instructions](BI_REPORTS.md#browser-verification) include browser checks.
+- Run `python manage.py check_bi_runtime` under each service account. If the runtime is missing, [prepare the portable copy](#portable-nodejs-for-bi-reports) or set `DATACANVAS_NODE` in `.env` to the full path of your approved executable. Restart both services. See [browser checks](BI_REPORTS.md#browser-verification).
 - If switching apps returns **HTTP 405**, note the method, URL path and request ID. Match the ID to the application log to see which view rejected the method. If the response lacks `X-DataCanvas-Request-ID`, check the reverse proxy and server logs too. App pages accept GET and HEAD. Session renewal uses POST to `/session/activity/`. After signing back in, review unsaved work before retrying an action.
 
 ### Using images in a flowchart

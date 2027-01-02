@@ -5,9 +5,7 @@ from contextlib import contextmanager, suppress
 from copy import deepcopy
 import json
 import logging
-import os
 from pathlib import Path
-import shutil
 import subprocess
 from uuid import UUID
 
@@ -15,7 +13,7 @@ from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, Validat
 from django.utils.crypto import salted_hmac
 from django.utils.dateparse import parse_datetime
 
-from . import workbook
+from . import node_runtime, workbook
 from .models import ReportVersion
 
 
@@ -316,25 +314,8 @@ def _plain_value(value):
             and all(ch.isalpha() or ch in " _" for ch in value))
 
 
-def _node_executable():
-    configured = os.environ.get("DATACANVAS_NODE", "").strip()
-    if configured:
-        return configured
-    found = shutil.which("node")
-    if found:
-        return found
-    # Windows services can inherit a different PATH than the installer.
-    if os.name == "nt":
-        for key in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"):
-            if os.environ.get(key):
-                path = Path(os.environ[key]) / "nodejs" / "node.exe"
-                if path.is_file():
-                    return str(path)
-    return "node"
-
-
 logger = logging.getLogger(__name__)
-_NODE = [_node_executable(), "--max-old-space-size=256", str(Path(__file__).with_name("present.cjs"))]
+_NODE = [node_runtime.executable(), "--max-old-space-size=256", str(Path(__file__).with_name("present.cjs"))]
 _RENDER_TIMEOUT = 30
 _RENDER_ERRORS = {
     "assets": "The server could not load the BI formula engine. Run manage.py check_bi_runtime.",
@@ -396,6 +377,10 @@ def matrices(result, *, renderer=None):
         # Literal values need neither JSON copies nor a formula graph.
         return [_linked_values(inputs["data"] if not i else [], tab["blocks"], edits[i]) for i, tab in enumerate(tabs)]
     try:
+        node_runtime.verify_selected(_NODE[0])
+    except ValueError as error:
+        raise ValidationError(str(error)) from None
+    try:
         payload = json.dumps(inputs, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
         if renderer:
             response = renderer(payload)
@@ -409,7 +394,8 @@ def matrices(result, *, renderer=None):
             raise ValueError("Unexpected engine output")
         return output
     except FileNotFoundError:
-        raise ValidationError("Node.js was not found. Install Node.js 20+ or set DATACANVAS_NODE on the server.") from None
+        raise ValidationError("Node.js was not found. Prepare the portable BI runtime on Windows x64 "
+                              "or set DATACANVAS_NODE on the server.") from None
     except PermissionError:
         raise ValidationError("The service account cannot run Node.js. Check the executable permissions.") from None
     except (TimeoutError, subprocess.TimeoutExpired):

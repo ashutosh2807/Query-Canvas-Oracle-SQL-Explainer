@@ -7,6 +7,8 @@ __pycache__/
 db.sqlite3
 .querycanvas-etl/
 staticfiles/
+/runtime/
+/dist/
 .querycanvas-drive/
 /users.json
 /testing/*.sql

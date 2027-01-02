@@ -170,10 +170,11 @@ The samples use fictional data. The default treasury example has three tables. T
 
 ## Run locally
 
-Use the project's activated Python environment. Install Node.js 20+ for the web and worker accounts. If their PATH differs from yours, set `DATACANVAS_NODE=C:/Program Files/nodejs/node.exe` in `.env` or use the actual executable path. Restart both services after changing it. The runtime check calculates a sample formula through both execution paths without connecting to Oracle. ReportLab generates the PDF and PDFium renders the preview and JPEG.
+Use the project's activated Python environment. The web app and ETL worker use Node.js for saved workbook formulas. The runtime check below calculates a sample formula in both modes without connecting to Oracle. ReportLab creates the PDF and PDFium renders the preview and JPEG.
+
+On Windows x64, run `python -m bi.node_runtime --bundle` once on an approved connected computer. To use the resulting copy offline, extract `dist/DATACanvas-node-v24.24.0-win-x64.zip` into the DATACanvas folder alongside `manage.py` on each server. The project checks the included executable and license before calculation. You can also set `DATACANVAS_NODE` in `.env` to an existing, approved Node.js executable. This setting takes priority over the portable runtime. Restart both services after changing runtimes.
 
 ```powershell
-node --version
 python -m pip install -r requirements.txt -r requirements-etl.txt
 python manage.py migrate
 python manage.py check_bi_runtime

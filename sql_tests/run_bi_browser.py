@@ -58,6 +58,9 @@ def main():
         )
         import django
         django.setup()
+        from bi import node_runtime
+        node = node_runtime.executable()
+        node_runtime.verify_selected(node)
         from django.conf import settings
         from django.contrib.auth import get_user_model
         from django.contrib.staticfiles.handlers import StaticFilesHandler
@@ -147,7 +150,7 @@ def main():
                         "browser_bi_data.test.cjs" if args.data else
                         "browser_bi_wide.test.cjs" if args.wide else
                         "browser_bi_design.test.cjs" if args.design else "browser_bi.test.cjs")
-                result = subprocess.run(["node", "--test", "sql_tests/" + test], env=env)
+                result = subprocess.run([node, "--test", "sql_tests/" + test], env=env)
             finally:
                 stopped.set()
                 if args.studio or args.pdf:

@@ -2,7 +2,7 @@
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 
-from bi import reporting
+from bi import node_runtime, reporting
 
 
 class Command(BaseCommand):
@@ -10,6 +10,8 @@ class Command(BaseCommand):
 
     def handle(self, **options):
         self.stdout.write(f"Node.js executable: {reporting._NODE[0]}")
+        if reporting._NODE[0] == str(node_runtime.PORTABLE / "node.exe"):
+            self.stdout.write(f"Using the portable Windows x64 runtime {node_runtime.VERSION}.")
         sample = {"data": [["Balance"], [10], [32]], "sheet": {"cells": {"B2": "=SUM(A2:A3)"}}, "book": {}}
         try:
             calculated = reporting.matrices(sample)
