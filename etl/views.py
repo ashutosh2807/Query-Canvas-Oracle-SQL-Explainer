@@ -14,7 +14,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Avg, F, Window
+from django.db.models import Avg, Count, F, Window
 from django.db.models.functions import RowNumber
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -31,9 +31,11 @@ from .database_lineage import CATALOG_KINDS, browse_database
 from .models import Flow, FlowArtifact, FlowRun, FlowSchedule, FlowTableUse, FlowVisit, MetadataJob
 from .oracle import OracleConfigurationError, OracleOperationError, oracle_profiles
 from .results import affected_rows_by_run
+from .holidays import lookup as holiday_lookup
+from .scheduling import ScheduleError, next_occurrence as compute_next, validate_config
 from .services import (
-    FlowServiceError, current_revision, enqueue, next_occurrence, normalized_inputs, publish,
-    schedule_defaults, table_parts, walk_steps,
+    FlowServiceError, current_revision, enqueue, normalized_inputs, publish, schedule_data, schedule_defaults,
+    table_parts, walk_steps,
 )
 from .worker import artifact_data
 
@@ -107,19 +109,27 @@ def dashboard(request):
     except ValueError:
         selected = today
     tab = request.GET.get("tab", "runs")
-    if tab not in {"flows", "recent"}:
+    if tab not in {"overview", "flows", "groups", "recent"}:
         tab = "runs"
     attempts = _dated_attempts(selected)
     manager = can_manage(request.user, Section.FLOW)
+    from .models import JobGroup
+
     context = {
         "section": Section.FLOW, "can_manage": manager, "section_manager": manager,
         "selected_date": selected, "today": today, "yesterday": today - timedelta(days=1),
         "tomorrow": today + timedelta(days=1), "previous_date": selected - timedelta(days=1),
         "next_date": selected + timedelta(days=1), "active_tab": tab,
-        "flows": Flow.objects.select_related("schedule"),
+        "flows": _flows_with_schedule_text(),
+        "groups": JobGroup.objects.annotate(jobs=Count("items")).order_by("priority", "name") if tab == "groups" else (),
         "recent": FlowVisit.objects.filter(user=request.user).select_related("flow").order_by("-visited_at")[:25],
     }
     if tab == "runs":
+        # The run calendar shows planned run days and holidays from the cache.
+        from .schedule_views import calendar_holidays, calendar_marks
+
+        context["calendar_marks"] = calendar_marks(selected.year, selected.month)
+        context["calendar_holidays"] = calendar_holidays()
         history_id = request.GET.get("attempts")
         if history_id:
             try:
@@ -147,16 +157,30 @@ def _record_visit(user, flow):
     FlowVisit.objects.update_or_create(user=user, flow=flow)
 
 
+def _flows_with_schedule_text():
+    """Published jobs for lists, each with a one-line schedule and its next run."""
+    from .scheduling import describe
+
+    flows = list(Flow.objects.select_related("schedule").order_by("priority", "name"))
+    for flow in flows:
+        schedule = getattr(flow, "schedule", None)
+        flow.schedule_text = ""
+        flow.schedule_warning = ""
+        flow.next_run = None
+        if schedule and schedule.enabled:
+            try:
+                flow.schedule_text = describe(schedule_data(schedule))
+            except Exception:
+                flow.schedule_text = "Scheduled"
+            flow.next_run = schedule.next_occurrence_at
+            flow.schedule_warning = schedule.warning
+    return flows
+
+
 def _schedule_data(flow):
     if not flow or not hasattr(flow, "schedule"):
         return schedule_defaults()
-    schedule = flow.schedule
-    return {
-        "time": schedule.time.strftime("%H:%M"), "timezone": schedule.timezone,
-        "enabled": schedule.enabled, "report_offset": schedule.report_offset, "inputs": schedule.inputs,
-        "next_occurrence_at": schedule.next_occurrence_at,
-        "revision": schedule.revision.number if schedule.revision_id else None,
-    }
+    return schedule_data(flow.schedule)
 
 
 def _flow_data(flow=None, revision=None, *, include_history=True):
@@ -311,40 +335,71 @@ def run_rerun(request, run_id):
     })
 
 
+def _holiday_warning(config, profile):
+    holidays, _, warning = holiday_lookup(config.get("holiday") or {}, profile)
+    return holidays, warning
+
+
+def _schedule_parts(config):
+    return {key: config[key] for key in ("day_rules", "holiday", "repeat", "retry")}
+
+
 @flow_access(manage=True)
 @require_POST
 @json_errors
 def schedule_edit(request, flow_id):
+    """Save a job schedule: frequency, calendar, start time, repeats and retries.
+
+    The former daily-only payload (time, timezone, enabled, report_offset, inputs,
+    revision) is still accepted and keeps its meaning.
+    """
     flow = get_object_or_404(Flow, pk=flow_id)
     data = payload(request)
-    enabled, clock, zone_name, offset = data.get("enabled"), data.get("time"), data.get("timezone"), data.get("report_offset", 0)
-    if type(enabled) is not bool or not isinstance(clock, str) or not re.fullmatch(r"\d{2}:\d{2}", clock):
-        raise FlowServiceError("Set the schedule status and a valid time.")
-    clock = time.fromisoformat(clock)
-    if type(offset) is not int or not -366 <= offset <= 366 or not isinstance(zone_name, str) or len(zone_name) > 64:
-        raise FlowServiceError("Choose a time zone and a report-date offset between −366 and 366 days.")
-    try:
-        ZoneInfo(zone_name)
-    except (ZoneInfoNotFoundError, ValueError) as error:
-        raise FlowServiceError("Choose a valid time zone such as Asia/Kolkata.") from error
     revision = current_revision(flow)
     if data.get("revision") not in (None, revision.number):
         raise FlowServiceError("The published version changed. Reload before editing its schedule.")
+    enabled = data.get("enabled")
+    if type(enabled) is not bool:
+        raise FlowServiceError("Choose whether the schedule is enabled.")
+    try:
+        config = validate_config(data, profile=revision.profile)
+    except ScheduleError as error:
+        raise FlowServiceError(str(error)) from error
+    offset = config.pop("report_offset")
     inputs = data.get("inputs", {})
+    if not isinstance(inputs, dict):
+        inputs = {}
     now = timezone.now()
     if enabled:
         if revision.profile not in oracle_profiles():
             raise FlowServiceError("Select an Oracle profile before enabling this schedule.")
         normalized_inputs(revision, timezone.localdate(now) + timedelta(days=offset), inputs)
     old_schedule = getattr(flow, "schedule", None)
-    same_time = old_schedule and old_schedule.enabled and old_schedule.time == clock and old_schedule.timezone == zone_name
-    occurrence = (old_schedule.next_occurrence_at if same_time else next_occurrence(clock, zone_name, now)) if enabled else None
+    holidays, warning = _holiday_warning(config, revision.profile)
+    unchanged = bool(old_schedule and old_schedule.enabled and old_schedule.next_occurrence_at and (
+        old_schedule.time.strftime("%H:%M"), old_schedule.timezone, old_schedule.report_offset,
+        old_schedule.rule, old_schedule.options,
+    ) == (config["time"], config["timezone"], offset, config["rule"], _schedule_parts(config)))
+    occurrence, info = (old_schedule.next_occurrence_at, old_schedule.next_info) if unchanged else (None, {})
+    if enabled and not unchanged:
+        occurrence, info = compute_next(config, now, holidays)
     FlowSchedule.objects.update_or_create(flow=flow, defaults={
-        "time": clock, "timezone": zone_name, "enabled": enabled, "report_offset": offset,
-        "inputs": inputs if isinstance(inputs, dict) else {}, "edited_by": request.user, "revision": revision,
-        "next_occurrence_at": occurrence,
+        "time": time.fromisoformat(config["time"]), "timezone": config["timezone"], "enabled": enabled,
+        "report_offset": offset, "inputs": inputs, "edited_by": request.user, "revision": revision,
+        "next_occurrence_at": occurrence, "next_info": info or {}, "rule": config["rule"],
+        "options": _schedule_parts(config), "warning": warning[:400],
     })
     return JsonResponse({"schedule": _schedule_data(Flow.objects.get(pk=flow.pk))})
+
+
+def _group_run_url(run):
+    """The group-run page behind a run that a job group started, if any."""
+    if not run.group_item_id:
+        return ""
+    from .models import JobGroupRunItem
+
+    group_run_id = JobGroupRunItem.objects.filter(pk=run.group_item_id).values_list("group_run_id", flat=True).first()
+    return reverse("etl:group_run", args=[group_run_id]) if group_run_id else ""
 
 
 def _run_data(run, *, view="full"):
@@ -357,6 +412,10 @@ def _run_data(run, *, view="full"):
         "checkpoint_count": run.checkpoint_count, "cancel_requested": run.cancel_requested, "error": run.error,
         "affected_rows": affected_rows_by_run([run.pk]).get(run.pk),
         "reconciled_at": run.reconciled_at, "reconciliation_note": run.reconciliation_note,
+        "attempt": run.attempt, "retry_of": str(run.retry_of_id) if run.retry_of_id else None,
+        "failure": run.failure, "group_item": str(run.group_item_id) if run.group_item_id else None,
+        "triggered_by_schedule": bool(run.schedule_id),
+        "group_run_url": _group_run_url(run),
     }
     if view == "summary":
         return data
