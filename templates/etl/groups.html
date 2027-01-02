@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Job board · DATACanvas{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="{% static 'etl.css' %}?v=5">
+<script src="{% static 'etl-schedule.js' %}?v=3" defer></script>
+<script src="{% static 'etl-groups.js' %}?v=5" defer></script>
+{{ board_data|json_script:"etlBoardData" }}
+<section class="etl-shell etl-board-shell" data-etl="board" data-base="{% url 'flow_manager' %}" data-csrf="{{ csrf_token }}" data-can-manage="{{ can_manage|yesno:'true,false' }}">
+    <header class="etl-page-head">
+        <div>
+            <a class="etl-back" href="{% url 'flow_manager' %}">← Flow Manager</a>
+            <h1>Job board</h1>
+            <p>Arrange jobs into ordered groups, such as an end-of-day chain, and set the overall run order.</p>
+        </div>
+        <div class="etl-inline etl-actions">
+            <a class="button button-outline" href="{% url 'flow_manager' %}?tab=overview">Overview</a>
+            {% if can_manage %}<button type="button" class="button" id="etlNewGroup">＋ New group</button>{% endif %}
+        </div>
+    </header>
+    <div class="etl-board">
+        <div class="etl-board-main" id="etlGroups" aria-label="Job groups"></div>
+        <aside class="etl-board-side">
+            <section class="etl-panel" aria-labelledby="etlPoolTitle">
+                <div class="etl-panel-head"><h2 id="etlPoolTitle">Jobs not in a group</h2></div>
+                <div id="etlPool" class="etl-pool"></div>
+            </section>
+            <section class="etl-panel" aria-labelledby="etlOrderTitle">
+                <div class="etl-panel-head"><h2 id="etlOrderTitle">Overall job order</h2></div>
+                <p class="etl-section-note">When several jobs wait in the queue, this order decides which runs first.</p>
+                <ol id="etlOrder" class="etl-order"></ol>
+            </section>
+            <section class="etl-panel" aria-labelledby="etlRecentTitle">
+                <div class="etl-panel-head"><h2 id="etlRecentTitle">Recent group runs</h2></div>
+                <ul id="etlRecentGroupRuns" class="etl-flow-list"></ul>
+            </section>
+        </aside>
+    </div>
+</section>
+{% endblock %}

@@ -4,32 +4,40 @@
 {% block title %}Flow Manager · DATACanvas{% endblock %}
 
 {% block content %}
-<link rel="stylesheet" href="{% static 'etl.css' %}?v=3">
-<script src="{% static 'etl.js' %}?v=2" defer></script>
-<section class="etl-shell" data-etl="dashboard" data-base="{% url 'flow_manager' %}">
+<link rel="stylesheet" href="{% static 'etl.css' %}?v=5">
+<script src="{% static 'etl.js' %}?v=5" defer></script>
+<script src="{% static 'etl-overview.js' %}?v=1" defer></script>
+<section class="etl-shell" data-etl="dashboard" data-base="{% url 'flow_manager' %}" data-csrf="{{ csrf_token }}">
     <header class="etl-page-head">
         <div>
             <h1>Flow Manager</h1>
-            <p>Schedule Oracle workflows and track runs by report date.</p>
+            <p>Schedule Oracle jobs on the banking calendar, run them in ordered groups, and see every run's outcome.</p>
         </div>
         <div class="etl-inline etl-actions">
+            <a class="button button-outline" href="{% url 'etl:groups' %}">Job board</a>
             <a class="button button-outline" href="{% url 'etl:walkthrough' %}">Walkthrough</a>
             <a class="button button-outline" href="{% url 'drive:index' %}">Open Drive</a>
             {% url 'etl:catalog' as etl_catalog_url %}
             {% if etl_catalog_url %}<a class="button button-outline" href="{{ etl_catalog_url }}">Data lineage</a>{% endif %}
-            {% if can_manage %}<a class="button" href="{% url 'etl:designer_new' %}">＋ New workflow</a>{% endif %}
+            {% if can_manage %}<a class="button" href="{% url 'etl:designer_new' %}">＋ New job</a>{% endif %}
         </div>
     </header>
 
-    <div class="etl-dashboard-layout">
+    <div class="etl-dashboard-layout{% if active_tab == 'overview' or active_tab == 'flows' %} etl-dashboard-wide{% endif %}">
         <section class="etl-panel etl-dashboard-main" aria-label="Flow Manager views">
             <nav class="etl-tabs" aria-label="Flow Manager views">
+                <a href="?tab=overview"{% if active_tab == 'overview' %} aria-current="page"{% endif %}>Overview</a>
                 <a href="?date={{ selected_date|date:'Y-m-d' }}&amp;tab=runs"{% if active_tab == 'runs' %} aria-current="page"{% endif %}>Run timeline</a>
-                <a href="?date={{ selected_date|date:'Y-m-d' }}&amp;tab=flows"{% if active_tab == 'flows' %} aria-current="page"{% endif %}>Workflows</a>
-                <a href="?date={{ selected_date|date:'Y-m-d' }}&amp;tab=recent"{% if active_tab == 'recent' %} aria-current="page"{% endif %}>Recent</a>
+                <a href="?tab=flows"{% if active_tab == 'flows' %} aria-current="page"{% endif %}>Jobs</a>
+                <a href="?tab=groups"{% if active_tab == 'groups' %} aria-current="page"{% endif %}>Job groups</a>
+                <a href="?tab=recent"{% if active_tab == 'recent' %} aria-current="page"{% endif %}>Recent</a>
             </nav>
 
-            {% if active_tab == 'recent' %}
+            {% if active_tab == 'overview' %}
+                <div id="etlOverview" class="etl-overview" data-days="30" data-can-manage="{{ can_manage|yesno:'true,false' }}" aria-live="polite">
+                    <p class="etl-empty">Loading the overview…</p>
+                </div>
+            {% elif active_tab == 'recent' %}
                 <div class="etl-panel-head"><h2>Recently viewed</h2></div>
                 {% if recent %}
                     <ul class="etl-flow-list">
@@ -37,16 +45,47 @@
                             <li><a href="{% url 'etl:designer' visit.flow.id %}">{{ visit.flow.name }}</a><time datetime="{{ visit.visited_at|date:'c' }}">{{ visit.visited_at|date:'d M Y, H:i' }}</time></li>
                         {% endfor %}
                     </ul>
-                {% else %}<p class="etl-empty">Workflows you open will appear here.</p>{% endif %}
+                {% else %}<p class="etl-empty">Jobs you open will appear here.</p>{% endif %}
             {% elif active_tab == 'flows' %}
-                <div class="etl-panel-head"><h2>Published workflows</h2></div>
+                <div class="etl-panel-head">
+                    <h2>Jobs</h2>
+                    <span>{{ flows|length }} published · in overall run order</span>
+                    {% if can_manage %}<a href="{% url 'etl:groups' %}">Change order on the job board</a>{% endif %}
+                </div>
                 {% if flows %}
+                    <div class="etl-table-scroll">
+                        <table class="etl-table etl-jobs-table">
+                            <thead><tr><th scope="col">Job</th><th scope="col">Schedule</th><th scope="col">Next run</th><th scope="col">Order</th></tr></thead>
+                            <tbody>
+                                {% for flow in flows %}
+                                <tr>
+                                    <td><a href="{% url 'etl:designer' flow.id %}">{{ flow.name }}</a><small>v{{ flow.revision_number }}</small></td>
+                                    <td>
+                                        {% if flow.schedule_text %}
+                                            {{ flow.schedule_text }}
+                                        {% if flow.schedule_warning %}<small class="etl-job-warning">{{ flow.schedule_warning }}</small>{% endif %}
+                                        {% else %}<small>Not scheduled</small>{% endif %}
+                                    </td>
+                                    <td>{% if flow.next_run %}<time datetime="{{ flow.next_run|date:'c' }}">{{ flow.next_run|date:'d M, H:i' }}</time>{% else %}—{% endif %}</td>
+                                    <td><small>{{ flow.priority }}</small></td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                {% else %}<p class="etl-empty">No jobs have been published.</p>{% endif %}
+            {% elif active_tab == 'groups' %}
+                <div class="etl-panel-head"><h2>Job groups</h2><a href="{% url 'etl:groups' %}">Open the job board</a></div>
+                {% if groups %}
                     <ul class="etl-flow-list">
-                        {% for flow in flows %}
-                            <li><a href="{% url 'etl:designer' flow.id %}">{{ flow.name }}</a><span>v{{ flow.revision_number }}{% if flow.schedule.enabled %} · Daily at {{ flow.schedule.time|time:'H:i' }}{% endif %}</span></li>
+                        {% for group in groups %}
+                            <li>
+                                <a href="{% url 'etl:groups' %}">{{ group.name }}</a>
+                                <span>{{ group.jobs }} job{{ group.jobs|pluralize }}{% if group.enabled %} · scheduled{% endif %} · {% if group.on_failure == "continue" %}continues after a failure{% else %}stops when a job fails{% endif %}</span>
+                            </li>
                         {% endfor %}
                     </ul>
-                {% else %}<p class="etl-empty">No workflows have been published.</p>{% endif %}
+                {% else %}<p class="etl-empty">No job groups yet. Open the job board to create one.</p>{% endif %}
             {% else %}
                 <nav class="etl-date-nav" aria-label="Report date">
                     <a class="etl-icon-btn" aria-label="Previous report date" title="Previous report date" href="?date={{ previous_date|date:'Y-m-d' }}&amp;tab=runs">«</a>
@@ -70,12 +109,12 @@
                         {% include "etl/timeline_table.html" with timeline_runs=history %}
                         {% include "etl/timeline_pagination.html" with timeline_page=history %}
                     {% else %}
-                        <p class="etl-empty">This workflow has no attempts for the selected report date.</p>
+                        <p class="etl-empty">This job has no attempts for the selected report date.</p>
                     {% endif %}
                 {% elif runs %}
                     <div class="etl-panel-head">
                         <h2>Runs for {{ selected_date|date:'d M Y' }}</h2>
-                        <span>{{ runs.paginator.count }} workflow{{ runs.paginator.count|pluralize }}{% if timing.avg_runtime_ms != None %} · Avg. successful run {{ timing.avg_runtime_ms|floatformat:0 }} ms{% endif %}</span>
+                        <span>{{ runs.paginator.count }} job{{ runs.paginator.count|pluralize }}{% if timing.avg_runtime_ms != None %} · Avg. successful run {{ timing.avg_runtime_ms|floatformat:0 }} ms{% endif %}</span>
                     </div>
                     {% include "etl/timeline_table.html" with timeline_runs=runs %}
                     {% include "etl/timeline_pagination.html" with timeline_page=runs %}
@@ -83,9 +122,13 @@
             {% endif %}
         </section>
 
+        {% if active_tab == 'runs' %}
         <aside class="etl-panel etl-calendar-panel">
             <div class="etl-panel-head"><h2>Calendar</h2></div>
+            {{ calendar_marks|json_script:"etlCalendarMarks" }}
+            {{ calendar_holidays|json_script:"etlCalendarHolidays" }}
             <div class="etl-calendar" id="etlCalendar" data-selected="{{ selected_date|date:'Y-m-d' }}" data-today="{{ today|date:'Y-m-d' }}"></div>
+            <p class="etl-calendar-legend"><i data-mark="scheduled"></i> planned jobs <i data-mark="holiday"></i> holiday</p>
             <form class="etl-calendar-form" action="{% url 'flow_manager' %}" method="get">
                 <label for="etlCalendarDate">Go to report date</label>
                 <div class="etl-inline">
@@ -95,6 +138,7 @@
                 </div>
             </form>
         </aside>
+        {% endif %}
     </div>
 </section>
 {% endblock %}

@@ -4,8 +4,8 @@
 {% block title %}Workflow run · DATACanvas{% endblock %}
 
 {% block content %}
-<link rel="stylesheet" href="{% static 'etl.css' %}?v=1">
-<script src="{% static 'etl.js' %}?v=2" defer></script>
+<link rel="stylesheet" href="{% static 'etl.css' %}?v=5">
+<script src="{% static 'etl.js' %}?v=5" defer></script>
 {{ run_data|json_script:"etlRunData" }}
 <section class="etl-shell" data-etl="run" data-base="{% url 'flow_manager' %}" data-diagram="{% url 'manual_diagram' %}" data-csrf="{{ csrf_token }}">
     <header class="etl-page-head">

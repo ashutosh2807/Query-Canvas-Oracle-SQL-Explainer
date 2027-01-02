@@ -4,7 +4,7 @@
 {% block title %}Flow Manager walkthrough · DATACanvas{% endblock %}
 
 {% block content %}
-<link rel="stylesheet" href="{% static 'etl.css' %}?v=1">
+<link rel="stylesheet" href="{% static 'etl.css' %}?v=5">
 <link rel="stylesheet" href="{% static 'flow-walkthrough.css' %}">
 <script src="{% static 'flow-walkthrough.js' %}" defer></script>
 <section class="etl-shell" aria-labelledby="flow-walkthrough-title">
@@ -24,6 +24,7 @@
                 <li><a href="#first-workflow">Run a read-only example</a></li>
                 <li><a href="#zero-rows">Check an unchanged table</a></li>
                 <li><a href="#run-history">Review or re-run</a></li>
+                <li><a href="#schedule">Schedule it on the banking calendar</a></li>
             </ol>
         </nav>
 
@@ -73,6 +74,21 @@
                     <p>Choose a date in <strong>Run timeline</strong>. Each workflow shows its latest attempt for that report date. Click the workflow name for its result or <strong>History</strong> for earlier attempts.</p>
                     <p><strong>Re-run</strong> repeats the latest attempt’s published version, date, inputs, and mode. When a newer version exists, select <strong>Run latest</strong> to review its inputs for the same report date. A plain <code>INSERT</code> may insert the same rows again. Use a <code>MERGE</code> keyed on unique values if the load needs to be repeatable.</p>
                     <a class="flow-walkthrough-link" href="{% url 'flow_manager' %}">Open Run timeline →</a>
+                </div>
+            </section>
+
+            <section id="schedule" class="etl-panel" aria-labelledby="schedule-heading">
+                <header class="etl-panel-head"><h2 id="schedule-heading">5. Schedule it on the banking calendar</h2></header>
+                <div class="etl-section">
+                    <ol>
+                        <li>In the job's <strong>Run &amp; schedule</strong> dialog, choose how often it runs. <strong>Monthly</strong> means the last day of the month, <strong>Quarterly</strong> the last day of March, June, September and December, and <strong>Yearly</strong> is 31 March. Any part of the rule can be changed, including any date of any month.</li>
+                        <li>Set which days it may run (weekdays, Saturdays, working Saturdays), what to do on holidays, the start time in your time zone, and whether a failure should be tried again before it needs a manual run.</li>
+                        <li>Choose <strong>Preview the next runs</strong> to see the dates before saving, then tick <strong>Enable this schedule</strong> and save.</li>
+                        <li>To run several jobs one after another, open the <strong>Job board</strong>, create a group and drag jobs into it in order.</li>
+                        <li>When a run fails, its page opens on the failed step and says <strong>Failed at step X of Y</strong>. The <strong>Overview</strong> tab shows which steps fail most and which jobs need you.</li>
+                    </ol>
+                    <a class="flow-walkthrough-link" href="{% url 'flow_manager' %}?tab=overview">Open Overview →</a>
+                    {% url 'etl:groups' as etl_groups_url %}{% if etl_groups_url %}<a class="flow-walkthrough-link" href="{{ etl_groups_url }}">Open Job board →</a>{% endif %}
                 </div>
             </section>
         </div>

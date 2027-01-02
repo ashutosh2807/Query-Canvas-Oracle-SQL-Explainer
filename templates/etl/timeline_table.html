@@ -14,7 +14,8 @@
             <tr data-run="{{ run.id }}">
                 <td>
                     <a href="{% url 'etl:run' run.id %}">{{ run.revision.name }}</a>
-                    <small>v{{ run.revision.number }} · {{ run.get_mode_display }}</small>
+                    <small>v{{ run.revision.number }} · {{ run.get_mode_display }}{% if run.attempt > 1 %} · try {{ run.attempt }}{% endif %}</small>
+                    {% if run.failure.step_id %}<small class="etl-timeline-result" data-failed-step>Failed at step {{ run.failure.index }} · {{ run.failure.title }}</small>{% endif %}
                 </td>
                 <td>
                     <span class="etl-status" data-status="{{ run.status }}">{{ run.get_status_display }}</span>

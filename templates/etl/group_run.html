@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Group run · {{ run.group.name }} · DATACanvas{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="{% static 'etl.css' %}?v=5">
+<script src="{% static 'etl-schedule.js' %}?v=3" defer></script>
+<script src="{% static 'etl-groups.js' %}?v=5" defer></script>
+{{ run_data|json_script:"etlGroupRunData" }}
+<section class="etl-shell etl-group-run" data-etl="group-run" data-base="{% url 'flow_manager' %}" data-csrf="{{ csrf_token }}" data-can-manage="{{ can_manage|yesno:'true,false' }}">
+    <header class="etl-page-head">
+        <div>
+            <a class="etl-back" href="{% url 'etl:groups' %}">← Job board</a>
+            <h1>{{ run.group.name }}</h1>
+            <p>Report date {{ run.report_date|date:'d-M-Y' }} · {{ run.get_trigger_display|lower }} run · Jobs run in order, one after another.</p>
+        </div>
+        <div class="etl-inline etl-actions">
+            <a class="button button-outline" href="{% url 'etl:groups' %}">Open job board</a>
+            {% if can_manage %}<button type="button" class="button button-outline" id="etlGroupCancel" hidden>Cancel group</button>{% endif %}
+        </div>
+    </header>
+    <div class="etl-inline etl-group-status"><span>Group status</span><span id="etlGroupStatus" aria-live="polite"></span></div>
+    <p class="etl-feedback" id="etlGroupFeedback" role="status" hidden></p>
+    <div class="etl-run-layout">
+        <section class="etl-panel">
+            <div class="etl-panel-head"><h2>Jobs in this run</h2></div>
+            <ol id="etlGroupItems" class="etl-group-items"></ol>
+        </section>
+        <aside class="etl-panel">
+            <div class="etl-panel-head"><h2>Resume</h2></div>
+            <div class="etl-section" id="etlGroupResume"><p class="etl-empty">Resume is available after a group run stops with a job unfinished.</p></div>
+        </aside>
+    </div>
+</section>
+{% endblock %}
